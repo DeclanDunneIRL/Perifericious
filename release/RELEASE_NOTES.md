@@ -1,4 +1,4 @@
-# OpenPeriph 0.2.0
+﻿# OpenPeriph 0.2.0
 
 A tiny, open replacement for iCUE, G HUB and Lenovo Vantage. One small window for your headset, keyboard and mouse, plus a mixer and a system equalizer. No service, no tray icon, no account, no telemetry: close the window and nothing keeps running.
 
@@ -28,7 +28,7 @@ Full list of changes: [CHANGELOG.md](https://github.com/DeclanDunneIRL/Periferic
 
 - Corsair VOID MAX v2, HS80 MAX / RGB, Virtuoso RGB / SE / XT / MAX
 - 28 SteelSeries Arctis, 12 Logitech G, 6 HyperX Cloud and 2 ROCCAT Elo headsets
-- 6 more Legion Spectrum keyboards and 11 Legion / IdeaPad 4-zone keyboards
+- 5 more Legion Spectrum keyboards and 11 Legion / IdeaPad 4-zone keyboards
 - 63 more Logitech HID++ 2.0 mice
 - Any paired Bluetooth peripheral (read-only: connection state and battery as Windows reports them)
 
