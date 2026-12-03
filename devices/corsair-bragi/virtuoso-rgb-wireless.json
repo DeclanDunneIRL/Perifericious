@@ -1,0 +1,20 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "VIRTUOSO RGB WIRELESS",
+  "verified_on_hardware": false,
+  "receivers": [],
+  "cables": ["0x0A41", "0x0A43"],
+  "headset_ids": ["0x0A41", "0x0A43"],
+  "cable_addrs": ["0x08", "0x09"],
+  "sidetone": "none",
+  "anc": "none",
+  "mic_prop": null,
+  "wired_sleep_prop37": true,
+  "lighting": { "layout": "planar", "length": 9, "zones": [{ "name": "Logo", "offset": 0 }, { "name": "Microphone", "offset": 2 }, { "name": "Indicator", "offset": 1 }] },
+  "capabilities": "battery, charging, firmware, auto-off, lighting (3 zones)",
+  "quirks": "Uses the shared headset receivers (identified through prop 0x12). No Bragi sidetone in the sources.",
+  "source": "OpenLinkHub src/devices/virtuosoW, virtuosoWU, headsetdongle"
+}

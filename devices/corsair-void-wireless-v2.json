@@ -1,0 +1,42 @@
+{
+  "name": "CORSAIR VOID WIRELESS v2",
+  "protocol": "corsair-bragi",
+  "vid": "vid_1b1c",
+  "routes": [
+    { "name": "wireless (receiver)", "interface": "pid_2a08&mi_04&col01", "addr": 9 },
+    { "name": "USB cable",           "interface": "pid_2a09&mi_01&col01", "addr": 8 }
+  ],
+  "properties": {
+    "brightness":      { "id": "0x02", "unit": "per-mille", "rw": "rw" },
+    "mode":            { "id": "0x03", "values": { "1": "hardware", "2": "software" }, "rw": "rw" },
+    "sleep_enabled":   { "id": "0x0D", "values": { "0": "off", "1": "on" }, "rw": "rw" },
+    "sleep_timeout":   { "id": "0x0E", "unit": "ms", "rw": "rw" },
+    "battery":         { "id": "0x0F", "unit": "per-mille", "rw": "r" },
+    "charge_state":    { "id": "0x10", "values": { "1": "charging" }, "note": "other values = not charging (exact meanings undocumented)", "rw": "r" },
+    "usb_vid":         { "id": "0x11", "rw": "r" },
+    "usb_pid":         { "id": "0x12", "rw": "r" },
+    "firmware":        { "id": "0x13", "format": "0.<byte1>.<u16 bytes2-3>", "rw": "r" },
+    "sidetone_mute":   { "id": "0x46", "values": { "0": "sidetone on", "1": "sidetone off" }, "rw": "rw", "note": "inverted vs Virtuoso XT" },
+    "sidetone_level":  { "id": "0x47", "unit": "0-1000, steps of 10", "rw": "rw" },
+    "mic_boom_up":     { "id": "0xA6", "values": { "0": "boom down (mic live)", "1": "boom up (muted)" }, "rw": "r" },
+    "anc":             { "id": "0xD1", "note": "must be off (1) for sidetone; HeadsetControl writes 0 to enable sidetone", "rw": "w" }
+  },
+  "undocumented_props_seen": ["0x3E", "0x48", "0x53", "0x92", "0xB6", "0xCD", "0xD0"],
+  "lighting": {
+    "open": "0D 00 22",
+    "write": "06 00 [len u32 = 20] 12 00 [20-byte packet]",
+    "packet": { "top": [0, 1, 2], "bottom": [3, 4, 5], "order": "R,G,B" },
+    "requires": "software mode (prop 0x03 = 2)",
+    "persistence": "volatile: lasts until power-off or another app takes control",
+    "verified": "2026-12-02 on this unit (red, and top-green/bottom-blue zone mapping, confirmed visually)"
+  },
+  "eq": {
+    "location": "host (PC) - not stored in the headset",
+    "bands_hz": [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
+    "range_db": [-12, 12]
+  },
+  "firmware_feed": {
+    "mapping": "https://www.corsair.com/firmware-storage/firmware/public/mapping.json",
+    "pids": { "headset": 10761, "receiver": 10760 }
+  }
+}

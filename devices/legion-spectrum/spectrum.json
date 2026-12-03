@@ -1,0 +1,17 @@
+{
+  "driver": "legion-spectrum",
+  "vendor": "Lenovo",
+  "kind": "keyboard",
+  "vid": "0x048D",
+  "capabilities": "per-key RGB: 6 profiles, brightness 0-9, static/breathing/wave/rainbow/ripple/rain/typing effects, read-back + undo",
+  "source": "LenovoLegionToolkit Lib/Controllers/SpectrumKeyboardBacklightController.cs + Native.cs + System/Devices.cs; PIDs: OpenRGB Controllers/LenovoControllers/LenovoDevices.h",
+  "comment": "Detection is LLT's mask rule (048D:C9xx with a 960-byte feature report); these PIDs only name the models.",
+  "models": [
+    { "name": "Legion 7 / Pro 7 Gen 8 Spectrum keyboard", "pids": ["0xC988"], "verified_on_hardware": true, "notes": "Verified on a Legion Pro 7 16IRX8" },
+    { "name": "Legion 7S Gen 8 Spectrum keyboard", "pids": ["0xC987"] },
+    { "name": "Legion 7 Gen 7 Spectrum keyboard", "pids": ["0xC978"] },
+    { "name": "Legion 7S Gen 7 Spectrum keyboard", "pids": ["0xC977"] },
+    { "name": "Legion 7 Gen 9 Spectrum keyboard", "pids": ["0xC997"] },
+    { "name": "Legion 7 Gen 9 Spectrum keyboard (second PID)", "pids": ["0xC998"] }
+  ]
+}

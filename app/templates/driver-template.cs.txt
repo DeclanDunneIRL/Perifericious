@@ -1,0 +1,166 @@
+// TEMPLATE - not compiled. Copy to src\Drivers\<Family>Driver.cs, rename every "Example" / "example-vendor", then follow
+// docs\ADDING-DEVICES.md. Rules (C# 5, csc.exe from .NET Framework 4.x): no $"", no ?., no nameof, no => members, no
+// auto-property initialisers, no out var, no tuples, no pattern matching, no local functions, no default literal.
+//
+// Drivers\ExampleVendorDriver.cs - plug-in for <vendor> <device family> (USB <VID>:<PIDs>; models: devices\example-vendor\*.json).
+// References (REQUIRED - every frame below must come from one of these; cite file + function):
+//   <project> @ <commit> <path/to/file> (<function or struct>)
+//   (test-driverkit fails while any Source still contains the "<project>" placeholder.)
+// Detect : passive - exact VID:PID of a pack model + the usage page of its vendor collection. Never opens a handle.
+// Open   : opens the handle; sends nothing until a capability is used (or only a documented read / ping).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace OpenPeriph
+{
+    // Found by reflection (public, not abstract, parameterless constructor). Nothing else needs registering.
+    // IUsesModelPacks: packs with "driver": "example-vendor" are read (without it they are rejected with a reason).
+    // IDemoSource: --demo / screenshots / test-driverkit build an in-memory device of a pack model (no hardware).
+    public sealed class ExampleVendorDriver : IDeviceDriver, IFrameVectors, IUsesModelPacks, IDemoSource
+    {
+        public const string DriverId = "example-vendor";        // = folder name devices\example-vendor\ and "driver" in each pack
+
+        public string Id { get { return DriverId; } }
+        public string DisplayName { get { return "Example vendor headsets"; } }
+        public int Priority { get { return 100; } }             // 100 vendor-specific, 50 multi-vendor port, 10 catch-all
+
+        // ------------------------------------------------------------------ models (data, from packs)
+        // Keys this family understands on top of the common ones (driver, vendor, name, kind, vid, verified_on_hardware,
+        // source, capabilities, notes, comment). Anything else in a pack is rejected with a reason.
+        static readonly string[] PackKeys = { "pids", "usage_page", "battery_report" };
+
+        internal sealed class ExampleModel
+        {
+            public SupportedModel Info;
+            public int UsagePage;
+            public byte BatteryReport;
+        }
+
+        static readonly object sync = new object();
+        static List<ExampleModel> table;
+
+        static List<ExampleModel> Table
+        {
+            get
+            {
+                lock (sync)
+                {
+                    if (table == null) table = ModelPacks.Parse(DriverId, FromPack);   // invalid entries are skipped and reported
+                    return table;
+                }
+            }
+        }
+
+        static ExampleModel FromPack(PackEntry e)
+        {
+            e.AllowOnly(PackKeys);
+            var m = new ExampleModel { Info = e.NewModel(DeviceKind.Headset, DriverId) };
+            if (m.Info.Vid != 0x1234) throw new PackException("\"vid\" must be 0x1234 for this driver");     // REPLACE
+            if (m.Info.Kind != DeviceKind.Headset) throw new PackException("this driver only drives headsets");   // a pack may say "kind"
+            m.Info.Pids = e.Ints("pids");
+            if (m.Info.Pids == null || m.Info.Pids.Length == 0) throw new PackException("\"pids\" needs at least one PID");
+            if (m.Info.Pids.Any(p => p <= 0 || p > 0xFFFF)) throw new PackException("\"pids\" must be USB product IDs (0x0001-0xFFFF)");
+            m.UsagePage = e.Int("usage_page", 0xFF00);
+            int rep = e.Int("battery_report", 0x06);
+            if (rep < 1 || rep > 255) throw new PackException("\"battery_report\" must be 1-255");
+            m.BatteryReport = (byte)rep;
+            if (string.IsNullOrEmpty(m.Info.Capabilities)) m.Info.Capabilities = "battery";
+            m.Info.Protocol = m;
+            return m;
+        }
+
+        public IEnumerable<SupportedModel> Models { get { return Table.Select(m => m.Info); } }
+
+        // ------------------------------------------------------------------ detection (passive)
+        public IEnumerable<DeviceCandidate> Detect(DeviceSnapshot present)
+        {
+            var res = new List<DeviceCandidate>();
+            foreach (var m in Table)
+                foreach (var pid in m.Info.Pids)
+                    foreach (var i in present.HidOf(m.Info.Vid, pid).Where(x => x.UsagePage == m.UsagePage))
+                        res.Add(new DeviceCandidate
+                        {
+                            Key = i.Path, Label = m.Info.Vendor + " " + m.Info.Name + " (" + UsbIds.Format(m.Info.Vid, pid) + ")",
+                            Model = m.Info, Kind = m.Info.Kind, Vid = m.Info.Vid, Pid = pid,
+                            Interfaces = new List<HidInfo> { i },      // the collections this candidate claims (conflict check)
+                            Tag = new KeyValuePair<ExampleModel, HidInfo>(m, i)
+                        });
+            return res;
+        }
+
+        public IDevice Open(DeviceCandidate c)
+        {
+            var t = (KeyValuePair<ExampleModel, HidInfo>)c.Tag;
+            var dev = HidDevice.Open(t.Value);
+            if (dev == null) throw new DeviceException(c.Label + " could not be opened");
+            return new ExampleDevice(t.Key, dev, c.Key);
+        }
+
+        // ------------------------------------------------------------------ --demo (IDemoSource): same capabilities, in memory
+        public IDevice CreateDemo(SupportedModel model, string key)
+        {
+            return new DemoDevice(model, key).Add<IBattery>(new DemoBattery(80, null));
+        }
+
+        // ------------------------------------------------------------------ frames (pure, shared with the dry run)
+        /// <summary>REPLACE: battery request as documented in <reference file/function>.</summary>
+        internal static byte[] BatteryRequest(byte reportId, int len)
+        {
+            var b = new byte[len];
+            b[0] = reportId; b[1] = 0x01;          // REPLACE with the documented bytes
+            return b;
+        }
+
+        /// <summary>REPLACE: decodes the battery reply ([2] = percent in this example).</summary>
+        internal static Reading<double> DecodeBattery(byte[] reply)
+        {
+            if (reply == null || reply.Length < 3) return Reading<double>.Unknown("no answer");
+            if (reply[2] > 100) return Reading<double>.Unknown("not reported");
+            return Reading<double>.Of(reply[2]);
+        }
+
+        public IEnumerable<FrameVector> FrameVectors()
+        {
+            const string Src = "<project> @ <commit> <path/to/file> (<function>)";    // where the expected bytes come from
+            return new[]
+            {
+                FrameVector.Of("battery request", Src, 64, () => new[] { BatteryRequest(0x06, 64) }, "06 01"),
+            };
+        }
+    }
+
+    /// <summary>The opened device: IDevice + only the capabilities the hardware really has.</summary>
+    public sealed class ExampleDevice : IDevice, IBattery
+    {
+        readonly ExampleVendorDriver.ExampleModel model; readonly HidDevice dev; readonly string key;
+        string state = "Connected";
+
+        internal ExampleDevice(ExampleVendorDriver.ExampleModel m, HidDevice d, string key) { model = m; dev = d; this.key = key; }
+
+        public SupportedModel Model { get { return model.Info; } }
+        public DeviceKind Kind { get { return model.Info.Kind; } }
+        public string Route { get { return "USB"; } }                // "Wireless", "USB cable", "Bluetooth", ...
+        public string StateText { get { return state; } }
+        public string Key { get { return ExampleVendorDriver.DriverId + ":" + key; } }
+        public string DriverId { get { return ExampleVendorDriver.DriverId; } }
+        public bool IsDemo { get { return false; } }
+
+        /// <summary>Runs on the device's serial worker (DeviceRegistry.Run): blocking I/O is fine, never on the UI thread.</summary>
+        public BatteryReading ReadBattery()
+        {
+            var r = new BatteryReading();
+            dev.Flush();
+            if (!dev.Write(ExampleVendorDriver.BatteryRequest(model.BatteryReport, Math.Max(2, dev.Info.OutputLen))))
+            {
+                state = "Not answering - is it on?";
+                throw new DeviceException("The headset did not accept the request");
+            }
+            r.Percent = ExampleVendorDriver.DecodeBattery(dev.Read(500));
+            state = r.Percent.Known ? "Connected" : "Not answering - is it on?";
+            return r;
+        }
+
+        public void Dispose() { dev.Dispose(); }
+    }
+}

@@ -1,0 +1,20 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "HS80 MAX WIRELESS",
+  "verified_on_hardware": false,
+  "receivers": ["0x0A97", "0x2A0F", "0x2A0C"],
+  "cables": [],
+  "headset_ids": ["0x0A96", "0x2A0E", "0x2A0B"],
+  "cable_addrs": ["0x08"],
+  "sidetone": "on-is-zero",
+  "anc": "none",
+  "mic_prop": "0xA6",
+  "wired_sleep_prop37": false,
+  "lighting": { "layout": "alt", "length": 8, "zones": [{ "name": "Logo", "offset": 0 }, { "name": "Microphone", "offset": 3 }] },
+  "capabilities": "battery, charging, firmware, sidetone, auto-off, mic boom, lighting (2 zones)",
+  "quirks": "8-byte colour packet. No ANC (OpenLinkHub hs80maxW sends no 0xD1). Receiver 0A97 -> 0A96, 2A0F -> 2A0E, 2A0C -> 2A0B.",
+  "source": "HeadsetControl lib/devices/corsair_void_v2w.hpp; OpenLinkHub src/devices/hs80maxW, hs80maxdongle"
+}

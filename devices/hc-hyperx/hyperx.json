@@ -1,0 +1,30 @@
+{
+  "driver": "hc-hyperx",
+  "kind": "headset",
+  "comment": "Ports of Sapd/HeadsetControl @ beab03c6 lib/devices/*.hpp. protocol = the HeadsetControl device class this model uses; collection = which HID collection to open (get_hid_path rules).",
+  "models": [
+    { "vendor": "HyperX", "name": "Cloud Alpha Wireless", "vid": "0x03F0", "pids": ["0x098D"],
+      "protocol": "HxCloudAlphaWireless", "route": "Wireless", "collection": { "min_out": 31 },
+      "caps": ["battery", "charging", "sidetone", "auto-off"], "sidetone_steps": 129, "auto_off_choices": [0, 5, 10, 15, 30, 60, 90], "source": "hyperx_cloud_alpha_wireless.hpp",
+      "notes": "battery level is not reported while charging" },
+    { "vendor": "HyperX", "name": "Cloud Alpha 2 Wireless", "vid": "0x03F0", "pids": ["0x08BE"],
+      "protocol": "HxCloudAlpha2Wireless", "route": "Wireless", "collection": { "usage_page": "0xFF13", "usage": "0xFF00", "interface": 2, "min_out": 64 },
+      "caps": ["battery", "charging", "sidetone", "chat-mix"], "sidetone_steps": 21, "sidetone_readable": true, "source": "hyperx_cloud_alpha_2_wireless.hpp",
+      "notes": "sidetone is readable; NGENUITY may overwrite settings while it runs" },
+    { "vendor": "HyperX", "name": "Cloud II Wireless", "vid": "0x03F0", "pids": ["0x0696", "0x018B"],
+      "protocol": "HxCloud2Wireless", "route": "Wireless", "collection": { "usage_page": "0xFF90", "usage": "0x0303", "min_out": 52 },
+      "caps": ["battery", "charging", "auto-off"], "sidetone_steps": 0, "auto_off_choices": [0, 5, 10, 15, 30, 60, 90], "source": "hyperx_cloud_2_wireless.hpp" },
+    { "vendor": "HyperX", "name": "Cloud II Wireless (Kingston)", "vid": "0x0951", "pids": ["0x1718"],
+      "protocol": "HxCloud2WirelessKingston", "route": "Wireless", "collection": { "min_out": 62 },
+      "caps": ["battery", "charging", "sidetone", "auto-off"], "sidetone_steps": 2, "auto_off_choices": [0, 5, 10, 15, 20, 30], "source": "hyperx_cloud_2_wireless_kingston.hpp",
+      "notes": "sidetone on/off only; auto-off max 30 min" },
+    { "vendor": "HyperX", "name": "Cloud Flight Wireless", "vid": "0x0951", "pids": ["0x16C4", "0x1723"],
+      "protocol": "HxCloudFlight", "route": "Wireless", "collection": { "min_out": 20 },
+      "caps": ["battery", "charging"], "sidetone_steps": 0, "source": "hyperx_cloud_flight.hpp",
+      "notes": "battery estimated from voltage; level unknown while charging" },
+    { "vendor": "HyperX", "name": "Cloud III", "vid": "0x03F0", "pids": ["0x089D", "0x03CC"],
+      "protocol": "HxCloud3", "route": "USB cable", "collection": { "min_feature": 62, "feature": true },
+      "caps": ["sidetone"], "sidetone_steps": 2, "source": "hyperx_cloud_3.hpp",
+      "notes": "wired; sidetone on/off only" }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "driver": "legion-4zone",
+  "vendor": "Lenovo",
+  "kind": "keyboard",
+  "vid": "0x048D",
+  "capabilities": "4-zone RGB: static, breathing, wave (L/R), smooth; speed 1-4; brightness low/high; off. Write-only (no read-back)",
+  "source": "LenovoLegionToolkit Lib/Controllers/RGBKeyboardBacklightController.cs + Native.cs; L5P-Keyboard-RGB driver/src/lib.rs",
+  "comment": "PIDs and labels from L5P-Keyboard-RGB driver/src/lib.rs KNOWN_DEVICE_INFOS. Write-only protocol.",
+  "models": [
+    { "name": "Legion Pro 5 2024 4-zone keyboard", "pids": ["0xC995"] },
+    { "name": "Legion 5 2024 4-zone keyboard", "pids": ["0xC994"] },
+    { "name": "LOQ 2024 4-zone keyboard", "pids": ["0xC993"] },
+    { "name": "Legion Pro 5 2023 4-zone keyboard", "pids": ["0xC985"] },
+    { "name": "Legion 5 2023 4-zone keyboard", "pids": ["0xC984"] },
+    { "name": "LOQ 2023 4-zone keyboard", "pids": ["0xC983"] },
+    { "name": "Legion 5 / 5 Pro 2022 4-zone keyboard", "pids": ["0xC975"] },
+    { "name": "IdeaPad Gaming 2022 4-zone keyboard", "pids": ["0xC973"] },
+    { "name": "Legion 5 / 5 Pro 2021 4-zone keyboard", "pids": ["0xC965"] },
+    { "name": "IdeaPad Gaming 3 2021 4-zone keyboard (15ACH6)", "pids": ["0xC963"] },
+    { "name": "Legion 5 2020 4-zone keyboard", "pids": ["0xC955"] }
+  ]
+}

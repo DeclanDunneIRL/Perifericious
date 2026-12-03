@@ -1,0 +1,21 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "VOID WIRELESS v2",
+  "verified_on_hardware": true,
+  "receivers": ["0x2A08"],
+  "cables": ["0x2A09"],
+  "headset_ids": ["0x2A09"],
+  "cable_addrs": ["0x08"],
+  "sidetone": "on-is-zero",
+  "anc": "always-write-off-byte",
+  "mic_prop": "0xA6",
+  "wired_sleep_prop37": false,
+  "lighting": { "layout": "alt", "length": 20, "zones": [{ "name": "Top", "offset": 0 }, { "name": "Bottom", "offset": 3 }] },
+  "eq_device": "CORSAIR VOID WIRELESS v2",
+  "capabilities": "battery, charging, firmware, sidetone, auto-off, mic boom, lighting (2 zones), host EQ",
+  "quirks": "ANC write answers 0x05 (no ANC) and is ignored; receiver may answer battery with the paired-headset ID (re-requested).",
+  "source": "HeadsetControl lib/devices/corsair_void_v2w.hpp; OpenLinkHub src/devices/voidV2W, voidV2dongle"
+}

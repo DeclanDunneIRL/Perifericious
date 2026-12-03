@@ -1,0 +1,20 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "HS80 RGB WIRELESS",
+  "verified_on_hardware": false,
+  "receivers": [],
+  "cables": ["0x0A69"],
+  "headset_ids": ["0x0A69", "0x0A71"],
+  "cable_addrs": ["0x08", "0x09"],
+  "sidetone": "none",
+  "anc": "none",
+  "mic_prop": "0xA6",
+  "wired_sleep_prop37": false,
+  "lighting": { "layout": "planar", "length": 9, "zones": [{ "name": "Logo", "offset": 0 }, { "name": "Microphone", "offset": 2 }, { "name": "Indicator", "offset": 1 }] },
+  "capabilities": "battery, charging, firmware, auto-off, mic boom, lighting (3 zones)",
+  "quirks": "Uses the shared headset receivers. Sidetone is an audio-driver control (HeadsetControl README), not Bragi.",
+  "source": "OpenLinkHub src/devices/hs80rgbW, hs80rgbWU, headsetdongle"
+}

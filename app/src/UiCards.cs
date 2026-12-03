@@ -1,0 +1,1555 @@
+// UiCards.cs - one card per capability interface (src\Core\Capabilities.cs). C# 5, ASCII only.
+// UiCards.For(page, device) composes a device page from whatever the device implements:
+//   ISidetone / IAutoOff / IChatMix -> Audio      IBrightness -> Backlight     IPerKeyEffects -> Profile + Effect
+//   IDpi -> Sensitivity                          IOnboardProfiles -> Onboard profile   IReportRate -> Polling rate
+//   IZoneLighting -> Lighting                    IZoneEffects -> Effects       any headset -> On this PC (after Audio)
+//   IBattery / IFirmwareInfo / IMicState go into the page header (UiDevicePage).
+// Rules every card follows:
+//   - Read() runs on the device's worker thread and only talks to the device; Render() runs on the UI thread.
+//   - A Reading that is not Known is never shown as a value: the control is left alone and a quiet "Not reported" line
+//     says so (tooltip = Why).
+//   - Writes happen only on a user action, through Page.Write (device worker, errors inline). Values pushed into controls
+//     while Page.Rendering is true never write back.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+namespace OpenPeriph
+{
+    abstract class UiCard
+    {
+        protected readonly UiDevicePage Page;
+        protected readonly IDevice Dev;
+        public readonly Border Root;
+        protected readonly StackPanel Panel = new StackPanel();
+        public readonly string Title;
+
+        protected UiCard(UiDevicePage page, IDevice dev, string title)
+        {
+            Page = page; Dev = dev; Title = title;
+            Root = K.Card(Panel);
+        }
+
+        /// <summary>Worker thread: read what the card shows. May throw DeviceException (= device not answering).</summary>
+        public virtual object Read(IDevice d, bool full) { return null; }
+        /// <summary>UI thread, with Page.Rendering set: show a Read result.</summary>
+        public virtual void Render(object snap) { }
+
+        protected bool Rendering { get { return Page.Rendering; } }
+
+        /// <summary>A value that could not be read: a fixed-width value column shows a dash, free text says "Not reported";
+        /// the reason is in the tooltip.</summary>
+        protected static void MarkUnknown(TextBlock t, string why, string what)
+        {
+            t.Text = double.IsNaN(t.Width) ? "Not reported" : "\u2013";
+            t.ToolTip = Why(why, what);
+        }
+
+        protected static string Why(string why, string what)
+        {
+            return "Couldn't read " + what + (string.IsNullOrEmpty(why) ? "" : " (" + why + ")");
+        }
+
+        /// <summary>"Custom..." button after a swatch row: shows/hides the colour-code box (codes are not for everyone).</summary>
+        protected static Button CustomColorButton(Action toggle)
+        {
+            var b = K.Btn("Custom...", "GhostBtn", (o, e) => toggle());
+            b.Margin = new Thickness(K.S1, 0, 0, K.S1); b.MinHeight = 28; b.Padding = new Thickness(8, 2, 8, 2);
+            b.VerticalAlignment = VerticalAlignment.Center;
+            b.ToolTip = "Any color by its code (#RRGGBB)";
+            return b;
+        }
+
+        protected static string Number(int n)
+        {
+            string[] w = { "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten" };
+            return n >= 0 && n < w.Length ? w[n] : n.ToString(CultureInfo.InvariantCulture);
+        }
+
+        protected string KindWord { get { return Dev.Kind == DeviceKind.Headset ? "headset" : Dev.Kind == DeviceKind.Mouse ? "mouse" : Dev.Kind == DeviceKind.Keyboard ? "keyboard" : "device"; } }
+    }
+
+    static class UiCards
+    {
+        /// <summary>The cards for a device, in page order. Only capabilities the device has get a card.</summary>
+        public static List<UiCard> For(UiDevicePage p, IDevice d)
+        {
+            var l = new List<UiCard>();
+            var side = d.Cap<ISidetone>(); var ao = d.Cap<IAutoOff>(); var mix = d.Cap<IChatMix>();
+            if (side != null || ao != null || mix != null) l.Add(new AudioCard(p, d, side, ao, mix));
+            // host side (any headset that is also a Windows audio device): mic through Windows, mic level, Equalizer link.
+            // Paired to the Windows endpoints by name (MicMonitor); IHostEq's pack name is only the first matching hint.
+            if (d.Kind == DeviceKind.Headset) l.Add(new PcAudioCard(p, d));
+            var br = d.Cap<IBrightness>();
+            if (br != null) l.Add(new BacklightCard(p, d, br));
+            var pk = d.Cap<IPerKeyEffects>();
+            if (pk != null) { var pc = new ProfileCard(p, d, pk); l.Add(pc); l.Add(new PerKeyEffectCard(p, d, pk, pc)); }
+            var dpi = d.Cap<IDpi>();
+            if (dpi != null) l.Add(new DpiCard(p, d, dpi));
+            OnboardCard oc = null;
+            var ob = d.Cap<IOnboardProfiles>();
+            if (ob != null) { oc = new OnboardCard(p, d, ob); l.Add(oc); }   // above polling rate: it is what unlocks the rate chips
+            var rr = d.Cap<IReportRate>();
+            if (rr != null) l.Add(new RateCard(p, d, rr, oc));
+            LightingCard lc = null;
+            var zl = d.Cap<IZoneLighting>();
+            if (zl != null && zl.Zones != null && zl.Zones.Length > 0) { lc = new LightingCard(p, d, zl); l.Add(lc); }
+            var ze = d.Cap<IZoneEffects>();
+            if (ze != null) l.Add(new ZoneEffectsCard(p, d, ze, lc));
+            return l;
+        }
+
+        /// <summary>Worker thread: extra subtitle facts for devices that expose them through their adapter ("" = none).</summary>
+        public static string ExtraSubtitle(IDevice d)
+        {
+            var pk = d.Cap<IPerKeyEffects>();
+            if (pk != null)
+            {
+                string s = "";
+                try { s = pk.LayoutSummary ?? ""; } catch { }
+                return "Per-key RGB" + string.Concat(s.Split(new[] { "; " }, StringSplitOptions.RemoveEmptyEntries).Select(x => K.Dot + x));
+            }
+            return "";
+        }
+    }
+
+    // ======================================================================== audio
+    sealed class AudioCard : UiCard
+    {
+        readonly ISidetone side; readonly IAutoOff ao; readonly IChatMix mix;
+        Slider slider; SliderCommit commit; TextBlock sideVal, sideStatus;
+        readonly List<RadioButton> sideChips = new List<RadioButton>();
+        readonly List<RadioButton> aoChips = new List<RadioButton>();
+        TextBlock aoStatus, mixText;
+        int? sideSet, aoSet;   // what OpenPeriph set this session (shown when the device cannot report it)
+
+        sealed class S { public Reading<int> Side, AutoOff, Mix; }
+
+        public AudioCard(UiDevicePage p, IDevice d, ISidetone side, IAutoOff ao, IChatMix mix) : base(p, d, "Audio")
+        {
+            this.side = side; this.ao = ao; this.mix = mix;
+            Panel.Children.Add(K.CardHeader("Audio", d.Kind == DeviceKind.Headset ? "Stored on the headset" : "Stored on the device", null));
+            bool any = false;
+            if (side != null)
+            {
+                if (side.SidetoneSteps <= 5)
+                {
+                    // few device levels (on/off, or Off/Low/Medium/High): chips instead of a slider that pretends 0-100
+                    var w = K.Wrap();
+                    var vals = ChipPercents(side.SidetoneSteps);
+                    var names = ChipNames(side.SidetoneSteps);
+                    for (int i = 0; i < vals.Length; i++)
+                    {
+                        var c = K.Chip(names[i], "side" + GetHashCode(), vals[i]);
+                        c.MinWidth = 52;
+                        int pct = vals[i];
+                        c.Checked += (o, e) => { if (!Rendering) SetSidetone(pct); };
+                        sideChips.Add(c); w.Children.Add(c);
+                    }
+                    sideStatus = K.Status("");
+                    var col = new StackPanel(); col.Children.Add(w); col.Children.Add(sideStatus);
+                    Panel.Children.Add(K.Row("Sidetone", "Hear your voice", col));
+                }
+                else
+                {
+                    slider = new Slider { Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10, VerticalAlignment = VerticalAlignment.Center };
+                    if (side.SidetoneSteps < 101) { slider.TickFrequency = 100.0 / (side.SidetoneSteps - 1); slider.IsSnapToTickEnabled = true; slider.SmallChange = slider.TickFrequency; }
+                    sideVal = K.ValueText(K.ValueCol);
+                    slider.ValueChanged += (o, e) => { int v = (int)Math.Round(slider.Value); sideVal.Text = v == 0 ? "Off" : v + "%"; sideVal.ToolTip = null; slider.Opacity = 1; K.SetStatus(sideStatus, null, null); };
+                    commit = new SliderCommit(slider, v => SetSidetone((int)Math.Round(v)));
+                    sideStatus = K.Status("");
+                    var col = new StackPanel(); col.Children.Add(K.SliderRow(slider, sideVal)); col.Children.Add(sideStatus);
+                    Panel.Children.Add(K.Row("Sidetone", "Hear your voice", col));
+                }
+                any = true;
+            }
+            if (ao != null)
+            {
+                if (any) Panel.Children.Add(K.Divider());
+                var w = K.Wrap();
+                foreach (int m in ao.AutoOffChoices ?? new int[0])
+                {
+                    var c = K.Chip(m == 0 ? "Never" : m.ToString(CultureInfo.InvariantCulture), "autooff" + GetHashCode(), m);
+                    c.MinWidth = 40;
+                    int mins = m;
+                    c.Checked += (o, e) =>
+                    {
+                        if (Rendering) return;
+                        Page.Write("Auto power-off", dv => ao.SetAutoOff(mins), () => { aoSet = mins; K.SetStatus(aoStatus, null, null); });
+                    };
+                    aoChips.Add(c); w.Children.Add(c);
+                }
+                aoStatus = K.Status("");
+                var aoCol = new StackPanel(); aoCol.Children.Add(w); aoCol.Children.Add(aoStatus);
+                Panel.Children.Add(K.Row("Auto power-off", "Idle minutes", aoCol));
+                any = true;
+            }
+            if (mix != null)
+            {
+                if (any) Panel.Children.Add(K.Divider());
+                mixText = K.T("", 13, "TextDim"); mixText.Margin = new Thickness(0, 5, 0, 0);
+                Panel.Children.Add(K.Row("Chat mix", "Set with the dial on the headset", mixText));
+            }
+        }
+
+        /// <summary>Percent per chip. 4 device levels (HeadsetControl SIDETONE_LEVELS {0,43,85,128} via mapSidetoneToDiscrete<4>,
+        /// Thresh4, Nova Pro 0-3): 30 / 55 / 100 % land on level 1 / 2 / 3. Other counts: evenly spaced.</summary>
+        static int[] ChipPercents(int steps)
+        {
+            if (steps <= 2) return new[] { 0, 100 };
+            if (steps == 4) return new[] { 0, 30, 55, 100 };
+            return Enumerable.Range(0, steps).Select(i => (int)Math.Round(100.0 * i / (steps - 1))).ToArray();
+        }
+
+        static string[] ChipNames(int steps)
+        {
+            if (steps <= 2) return new[] { "Off", "On" };
+            if (steps == 3) return new[] { "Off", "Low", "High" };
+            if (steps == 4) return new[] { "Off", "Low", "Medium", "High" };
+            return new[] { "Off" }.Concat(Enumerable.Range(1, steps - 1).Select(i => i.ToString(CultureInfo.InvariantCulture))).ToArray();
+        }
+
+        void SetSidetone(int pct)
+        {
+            Page.Write("Sidetone", d => side.SetSidetone(pct), () => { sideSet = pct; if (!side.SidetoneReadable) ShowSidetone(pct, true); });
+        }
+
+        public override object Read(IDevice d, bool full)
+        {
+            var s = new S();
+            s.Side = side != null ? side.ReadSidetone() : Reading<int>.Unknown("none");
+            s.AutoOff = ao != null ? ao.ReadAutoOff() : Reading<int>.Unknown("none");
+            s.Mix = mix != null ? mix.ReadChatMix() : Reading<int>.Unknown("none");
+            return s;
+        }
+
+        void ShowSidetone(int v, bool fromSession)
+        {
+            if (commit != null) { commit.Set(v); slider.Opacity = 1; slider.ToolTip = null; }
+            // chips: the one nearest to the reported percent (0 is only "Off")
+            int best = -1, bestD = int.MaxValue;
+            foreach (var c in sideChips)
+            {
+                int t = (int)c.Tag;
+                if ((t > 0) != (v > 0)) continue;
+                int dd = Math.Abs(t - v);
+                if (dd < bestD) { bestD = dd; best = t; }
+            }
+            foreach (var c in sideChips) c.IsChecked = (int)c.Tag == best;
+            string tip = fromSession ? "Set by OpenPeriph - the " + KindWord + " can't report this setting" : null;
+            if (slider != null) { sideVal.Text = v == 0 ? "Off" : v + "%"; sideVal.ToolTip = tip; }
+            else foreach (var c in sideChips) c.ToolTip = (int)c.Tag == best ? tip : null;
+            K.SetStatus(sideStatus, null, null);
+        }
+
+        public override void Render(object snap)
+        {
+            var s = (S)snap;
+            // A value that could not be read is never shown as a real setting: the control is left alone and marked "?".
+            if (side != null)
+            {
+                if (s.Side.Known) ShowSidetone(s.Side.Value, false);
+                else if (sideSet.HasValue) ShowSidetone(sideSet.Value, true);
+                else
+                {
+                    foreach (var c in sideChips) c.IsChecked = false;
+                    // no value: say so in words; the slider thumb must not look like a real setting
+                    K.SetStatus(sideStatus, "Not reported - pick a level", Why(s.Side.Why, "the sidetone setting"));
+                    if (slider != null) { sideVal.Text = ""; slider.Opacity = 0.45; slider.ToolTip = "Not reported - pick a level"; }
+                }
+            }
+            if (ao != null)
+            {
+                int? v = s.AutoOff.Known ? s.AutoOff.Value : aoSet;
+                foreach (var c in aoChips) c.IsChecked = v.HasValue && (int)c.Tag == v.Value;
+                bool shown = v.HasValue && aoChips.Any(c => (int)c.Tag == v.Value);
+                if (shown) K.SetStatus(aoStatus, null, null);
+                else if (!s.AutoOff.Known) K.SetStatus(aoStatus, "Not reported - pick one", Why(s.AutoOff.Why, "the auto power-off setting"));
+                else K.SetStatus(aoStatus, "Set to " + s.AutoOff.Value + " min on the " + KindWord, "A value OpenPeriph doesn't offer");
+                if (!s.AutoOff.Known && aoSet.HasValue)
+                    foreach (var c in aoChips) if ((int)c.Tag == aoSet.Value) c.ToolTip = "Set by OpenPeriph - the " + KindWord + " can't report this setting";
+            }
+            if (mix != null)
+            {
+                if (!s.Mix.Known) { MarkUnknown(mixText, s.Mix.Why, "the chat mix"); return; }
+                int v = Math.Max(0, Math.Min(128, s.Mix.Value));
+                int chat = (int)Math.Round(v * 100.0 / 128), game = 100 - chat;
+                mixText.Text = Math.Abs(v - 64) <= 2 ? "Balanced" : "Game " + game + "%" + K.Dot + "Chat " + chat + "%";
+                mixText.ToolTip = null;
+            }
+        }
+    }
+
+    // ======================================================================== backlight (IBrightness)
+    sealed class BacklightCard : UiCard
+    {
+        readonly IBrightness b;
+        readonly CheckBox power; readonly TextBlock powerLabel;
+        readonly Slider slider; readonly SliderCommit commit; readonly TextBlock val;
+        int lastOn;
+
+        public BacklightCard(UiDevicePage p, IDevice d, IBrightness b) : base(p, d, "Backlight")
+        {
+            this.b = b;
+            lastOn = b.MaxBrightness;
+            power = K.Switch();
+            powerLabel = K.T("", 13, "TextDim"); powerLabel.VerticalAlignment = VerticalAlignment.Center; powerLabel.Margin = new Thickness(0, 0, 10, 0);
+            power.Checked += (o, e) => powerLabel.Text = "On"; power.Unchecked += (o, e) => powerLabel.Text = "Off";
+            power.Click += (o, e) =>
+            {
+                int lvl = power.IsChecked == true ? Math.Max(b.MinBrightness + 1, lastOn) : 0;
+                Page.Write("Backlight", dv => { b.SetBrightness(lvl); return b.ReadBrightness(); }, r => Show(r.Known ? r : Reading<int>.Of(lvl)));
+            };
+            var pw = new StackPanel { Orientation = Orientation.Horizontal };
+            pw.Children.Add(powerLabel); pw.Children.Add(power);
+            bool hasOff = b.MinBrightness == 0;
+            if (!hasOff) pw.Visibility = Visibility.Collapsed;
+            Panel.Children.Add(K.CardHeader("Backlight", d.Kind == DeviceKind.Keyboard ? "The keyboard's own backlight key changes this too." : null, pw));
+
+            slider = new Slider { Minimum = b.MinBrightness, Maximum = b.MaxBrightness, TickFrequency = 1, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 1, VerticalAlignment = VerticalAlignment.Center };
+            val = K.ValueText(K.ValueCol);
+            slider.ValueChanged += (o, e) => { val.Text = ((int)slider.Value).ToString(CultureInfo.InvariantCulture); val.ToolTip = null; };
+            commit = new SliderCommit(slider, v =>
+            {
+                int lvl = (int)Math.Round(v);
+                Page.Write("Brightness", dv => b.SetBrightness(lvl), () => { if (lvl > 0) lastOn = lvl; SetPower(lvl > 0); });
+            });
+            Panel.Children.Add(K.Row("Brightness", null, K.SliderRow(slider, val)));
+        }
+
+        void SetPower(bool on) { bool old = Page.Rendering; Page.Rendering = true; try { power.IsChecked = on; powerLabel.Text = on ? "On" : "Off"; } finally { Page.Rendering = old; } }
+
+        void Show(Reading<int> r)
+        {
+            if (!r.Known) { MarkUnknown(val, r.Why, "the brightness"); power.IsChecked = null; powerLabel.Text = "?"; return; }
+            int v = r.Value;
+            if (v > 0) lastOn = v;
+            SetPower(v > 0);
+            commit.Set(v);
+            val.Text = v.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public override object Read(IDevice d, bool full) { return b.ReadBrightness(); }
+        public override void Render(object snap) { Show((Reading<int>)snap); }
+    }
+
+    // ======================================================================== per-key profiles + effects (IPerKeyEffects)
+    sealed class ProfileCard : UiCard
+    {
+        readonly IPerKeyEffects fx;
+        readonly List<RadioButton> chips = new List<RadioButton>();
+        readonly TextBlock desc;
+        public PerKeyEffectCard Effects;
+        public int Profile;
+        volatile int lastDescribed = -1;
+
+        sealed class S { public Reading<int> Profile; public string Desc; public PerKeyProfileInfo Info; }
+
+        public ProfileCard(UiDevicePage p, IDevice d, IPerKeyEffects fx) : base(p, d, "Profile")
+        {
+            this.fx = fx;
+            Profile = fx.MinProfile;
+            int n = fx.MaxProfile - fx.MinProfile + 1;
+            Panel.Children.Add(K.CardHeader("Profile", Number(n) + " lighting presets stored in the " + KindWord + ".", null));
+            var w = K.Wrap();
+            for (int i = fx.MinProfile; i <= fx.MaxProfile; i++)
+            {
+                var c = K.Chip(i.ToString(CultureInfo.InvariantCulture), "prof" + GetHashCode(), i);
+                c.MinWidth = 44;
+                int pp = i;
+                c.Checked += (o, e) =>
+                {
+                    if (Rendering) return;
+                    Page.Write("Profile", dv => { fx.SetProfile(pp); return Describe(dv, pp); }, s =>
+                    {
+                        Profile = pp; lastDescribed = pp;
+                        ShowDesc(pp, s);
+                        if (Effects != null) Effects.OnProfile(pp, s.Info);
+                        Page.Refresh(false);
+                    });
+                };
+                chips.Add(c); w.Children.Add(c);
+            }
+            Panel.Children.Add(w);
+            desc = K.T("", K.FsSmall, "TextDim"); desc.Margin = new Thickness(0, K.S2, 0, 0);
+            Panel.Children.Add(desc);
+        }
+
+        /// <summary>Worker thread: the profile's effects in words, plus its first effect (the driver's PerKeyProfileInfo).</summary>
+        S Describe(IDevice d, int profile)
+        {
+            var s = new S { Profile = Reading<int>.Of(profile) };
+            try { s.Info = fx.ReadProfileInfo(profile); s.Desc = s.Info != null ? s.Info.Description : fx.DescribeProfile(profile); }
+            catch (DeviceException) { s.Desc = null; }
+            return s;
+        }
+
+        public override object Read(IDevice d, bool full)
+        {
+            var r = fx.ReadProfile();
+            if (r.Known && (full || r.Value != lastDescribed)) { var s = Describe(d, r.Value); return s; }
+            return new S { Profile = r };
+        }
+
+        void ShowDesc(int p, S s)
+        {
+            if (s.Desc != null) desc.Text = "Profile " + p + ": " + s.Desc;
+        }
+
+        public override void Render(object snap)
+        {
+            var s = (S)snap;
+            if (!s.Profile.Known)
+            {
+                foreach (var c in chips) c.IsChecked = false;
+                desc.Text = "Couldn't read the active profile (" + s.Profile.Why + ")";
+                return;
+            }
+            Profile = s.Profile.Value;
+            foreach (var c in chips) c.IsChecked = (int)c.Tag == Profile;
+            if (s.Desc != null) { lastDescribed = Profile; ShowDesc(Profile, s); }
+            if (Effects != null) Effects.OnProfile(Profile, s.Desc != null ? s.Info : null);
+        }
+
+        public void ShowDescription(int p, string d) { desc.Text = "Profile " + p + ": " + d; lastDescribed = p; }
+    }
+
+    sealed class PerKeyEffectCard : UiCard
+    {
+        readonly IPerKeyEffects fx;
+        readonly ProfileCard prof;
+        readonly List<RadioButton> effectChips = new List<RadioButton>();
+        readonly List<RadioButton> speedChips = new List<RadioButton>();
+        readonly List<RadioButton> swatches = new List<RadioButton>();
+        readonly RadioButton randomChip;
+        readonly FrameworkElement speedRow, colorRow;
+        readonly Button applyBtn, undoBtn;
+        readonly TextBox hexBox; readonly Grid hexHost;
+        readonly Dictionary<int, byte[]> backups = new Dictionary<int, byte[]>();   // profile -> original effect bytes (this session)
+        string kind;
+        int speed;
+        Color? color;
+
+        public PerKeyEffectCard(UiDevicePage p, IDevice d, IPerKeyEffects fx, ProfileCard prof) : base(p, d, "Effect")
+        {
+            this.fx = fx; this.prof = prof;
+            prof.Effects = this;
+            Color c0;
+            color = K.TryParseHex(UiSettings.Get(SettingKey, null), out c0) ? c0 : Colors.White;
+            var names = fx.EffectNames ?? new string[0];
+            kind = names.FirstOrDefault(n => IsStatic(n)) ?? names.FirstOrDefault() ?? "Static";
+            speed = Math.Max(fx.MinSpeed, Math.Min(fx.MaxSpeed, 2));
+
+            applyBtn = K.Btn("Apply", "AccentBtn", (o, e) => ApplyEffect());
+            undoBtn = K.Btn("Restore original", null, (o, e) => RestoreOriginal());
+            undoBtn.Margin = new Thickness(0, 0, 8, 0); undoBtn.Visibility = Visibility.Collapsed;
+            undoBtn.ToolTip = "Puts back this profile's lighting exactly as it was before OpenPeriph changed it";
+            var eb = new StackPanel { Orientation = Orientation.Horizontal };
+            eb.Children.Add(undoBtn); eb.Children.Add(applyBtn);
+            Panel.Children.Add(K.CardHeader("Effect", "Replaces the active profile's lighting with one whole-" + KindWord + " effect. The original is kept so you can restore it.", eb));
+
+            var echips = K.Wrap();
+            foreach (var n in names)
+            {
+                var c = K.Chip(K.Words(n), "fx" + GetHashCode(), n);
+                c.Checked += (o, e) => { if (!Rendering) { kind = (string)((RadioButton)o).Tag; SyncUi(); } };
+                effectChips.Add(c); echips.Children.Add(c);
+            }
+            Panel.Children.Add(K.Row("Effect", null, echips));
+
+            var schips = K.Wrap();
+            for (int sp = fx.MinSpeed; sp <= fx.MaxSpeed; sp++)
+            {
+                var c = K.Chip(sp.ToString(CultureInfo.InvariantCulture), "fxs" + GetHashCode(), sp);
+                c.MinWidth = 44;
+                c.Checked += (o, e) => { if (!Rendering) speed = (int)((RadioButton)o).Tag; };
+                speedChips.Add(c); schips.Children.Add(c);
+            }
+            speedRow = K.Row("Speed", null, schips);
+            Panel.Children.Add(speedRow);
+
+            var colCol = new StackPanel();
+            var pal = K.Wrap();
+            // "Random" first: when it is the active choice it is the first thing read
+            randomChip = K.Chip("Random", "fxc" + GetHashCode(), null);
+            randomChip.Margin = new Thickness(0, 0, 8, 4);
+            randomChip.Checked += (o, e) => { if (!Rendering) { color = null; SyncUi(); } };
+            pal.Children.Add(randomChip);
+            for (int i = 0; i < K.Palette.Length; i++)
+            {
+                var sw = K.Swatch(K.Palette[i], "fxc" + GetHashCode(), K.PaletteNames[i]);
+                sw.Checked += (o, e) => { if (!Rendering) { color = (Color)((RadioButton)o).Tag; SyncUi(); } };
+                swatches.Add(sw); pal.Children.Add(sw);
+            }
+            colCol.Children.Add(pal);
+            hexHost = K.HexBox(out hexBox);
+            colCol.Children.Add(hexHost);
+            hexBox.KeyDown += (o, e) => { if (e.Key == System.Windows.Input.Key.Enter) ApplyHex(); };
+            hexBox.LostKeyboardFocus += (o, e) => ApplyHex();
+            customBtn = CustomColorButton(() => { customOpen = !customOpen; SyncUi(); });
+            pal.Children.Add(customBtn);
+            colorRow = K.Row("Color", null, colCol);
+            Panel.Children.Add(colorRow);
+            SyncUi();
+            applyBtn.Content = "Apply to profile " + prof.Profile;
+        }
+
+        string SettingKey { get { return Dev.Kind == DeviceKind.Keyboard ? "keyboard.color" : "fx." + UiSettings.Slug(Dev.Model != null ? Dev.Model.Name : "device") + ".color"; } }
+        static bool IsStatic(string n) { return string.Equals(n, "Static", StringComparison.OrdinalIgnoreCase); }
+        static bool UsesColour(string n) { return n == null || n.IndexOf("Rainbow", StringComparison.OrdinalIgnoreCase) < 0; }
+        Button customBtn;
+        bool customOpen;
+
+        /// <summary>Profile shown/changed: button label, undo button, and (when the effects are known) preselect the first one.</summary>
+        public void OnProfile(int p, PerKeyProfileInfo info)
+        {
+            applyBtn.Content = "Apply to profile " + p;
+            SyncUndo();
+            if (info == null || info.FirstEffect == null) return;
+            if (!effectChips.Any(c => (string)c.Tag == info.FirstEffect)) return;
+            kind = info.FirstEffect;
+            if (info.FirstSpeed >= fx.MinSpeed && info.FirstSpeed <= fx.MaxSpeed) speed = info.FirstSpeed;
+            if (info.FirstColor == null) { if (!IsStatic(kind)) color = null; }
+            else if (info.FirstColor.Value != Colors.Transparent) color = info.FirstColor;
+            SyncUi();
+        }
+
+        void ApplyHex()
+        {
+            Color c;
+            if (K.TryParseHex(hexBox.Text, out c)) color = c;
+            SyncUi();
+        }
+
+        void SyncUi()
+        {
+            bool old = Page.Rendering;
+            Page.Rendering = true;
+            try
+            {
+                foreach (var c in effectChips) c.IsChecked = (string)c.Tag == kind;
+                foreach (var c in speedChips) c.IsChecked = (int)c.Tag == speed;
+                bool st = IsStatic(kind);
+                speedRow.Visibility = st || fx.MaxSpeed <= fx.MinSpeed ? Visibility.Collapsed : Visibility.Visible;
+                colorRow.Visibility = UsesColour(kind) ? Visibility.Visible : Visibility.Collapsed;
+                randomChip.Visibility = st ? Visibility.Collapsed : Visibility.Visible;
+                if (st && color == null) color = Colors.White;
+                foreach (var s in swatches) s.IsChecked = color.HasValue && (Color)s.Tag == color.Value;
+                randomChip.IsChecked = !color.HasValue;
+                // the code box only on request ("Custom..."), or when the colour is not one of the swatches
+                bool offPalette = color.HasValue && !swatches.Any(s => (Color)s.Tag == color.Value);
+                hexHost.Visibility = color.HasValue && (customOpen || offPalette) ? Visibility.Visible : Visibility.Collapsed;
+                customBtn.Visibility = color.HasValue ? Visibility.Visible : Visibility.Collapsed;
+                if (!hexBox.IsKeyboardFocused) hexBox.Text = color.HasValue ? K.Hex(color.Value) : "";
+            }
+            finally { Page.Rendering = old; }
+        }
+
+        // Applying an effect replaces the whole effect list stored in the active profile. Before the first write to a profile in
+        // this session its original bytes are captured, so "Restore original" can put them back.
+        sealed class Original { public int Profile; public byte[] Raw; public PerKeyProfileInfo Info; public string Desc; }
+        sealed class Applied { public int Profile; public string Desc; }
+
+        void ApplyEffect()
+        {
+            int shown = prof.Profile;
+            bool have;
+            lock (backups) have = backups.ContainsKey(shown);
+            if (have) { DoApply(shown); return; }
+            // First write to this profile in this session: read and keep its original description first.
+            applyBtn.IsEnabled = false;
+            Page.Write("Effect", d =>
+            {
+                var r = fx.ReadProfile();
+                if (!r.Known) throw new DeviceException("Couldn't read the active profile - nothing was applied");
+                var o = new Original { Profile = r.Value, Raw = fx.ReadProfileRaw(r.Value) };
+                o.Info = o.Raw != null ? fx.ParseProfileRaw(o.Raw) : null;
+                try { o.Desc = o.Info != null ? o.Info.Description : fx.DescribeProfile(r.Value); } catch (DeviceException) { o.Desc = "unknown effects"; }
+                return o;
+            }, o =>
+            {
+                prof.Profile = o.Profile;
+                bool restorable = o.Raw != null && fx.CanRestore(o.Raw);
+                if (restorable)
+                {
+                    lock (backups) backups[o.Profile] = o.Raw;
+                    SyncUndo();
+                    if (o.Info != null && o.Info.Layers > 1)
+                    {
+                        UiMainWindow.Ask("Replace profile " + o.Profile + "'s lighting?",
+                            "This profile has " + o.Info.Layers + " lighting layers (" + o.Desc + "). " +
+                            "Applying replaces all of them with one whole-" + KindWord + " effect, stored in the " + KindWord + ".\n\n" +
+                            "OpenPeriph keeps a copy first, so \"Restore original\" can put it back while the app is open.",
+                            "Replace", () => DoApply(o.Profile));
+                        return;
+                    }
+                    DoApply(o.Profile);
+                    return;
+                }
+                UiMainWindow.Ask("Replace profile " + o.Profile + "'s lighting?",
+                    "Profile " + o.Profile + " currently has: " + o.Desc + ".\n\n" +
+                    "Applying replaces it with one whole-" + KindWord + " effect, stored in the " + KindWord + ". " +
+                    (o.Raw == null ? "OpenPeriph couldn't read a copy of it first" : "This profile holds extra data OpenPeriph can't copy exactly") +
+                    ", so this can't be undone from here (the vendor's own app can reset it).",
+                    "Replace anyway", () => DoApply(o.Profile));
+            }, () => applyBtn.IsEnabled = true);
+        }
+
+        void DoApply(int expect)
+        {
+            string k = kind; int sp = speed; Color? c = color;
+            if (IsStatic(k) && !c.HasValue) c = Colors.White;
+            if (c.HasValue) UiSettings.Set(SettingKey, K.Hex(c.Value));
+            applyBtn.IsEnabled = false;
+            Page.Write("Effect", d =>
+            {
+                var r = fx.ReadProfile();
+                if (!r.Known) throw new DeviceException("Couldn't read the active profile - nothing was applied");
+                if (r.Value != expect) throw new DeviceException("The active profile changed to " + r.Value + " - nothing was applied. Press Apply again.");
+                if (IsStatic(k)) fx.SetStaticColor(c.Value);
+                else fx.SetEffect(k, UsesColour(k) ? c : null, sp);
+                var a = new Applied { Profile = r.Value };
+                try { a.Desc = fx.DescribeProfile(r.Value); }
+                catch (DeviceException) { }
+                return a;
+            }, a =>
+            {
+                prof.Profile = a.Profile;
+                if (a.Desc != null) prof.ShowDescription(a.Profile, a.Desc);
+                SyncUndo();
+            }, () => applyBtn.IsEnabled = true);
+        }
+
+        void RestoreOriginal()
+        {
+            int p = prof.Profile;
+            byte[] raw;
+            lock (backups) { if (!backups.TryGetValue(p, out raw)) return; }
+            undoBtn.IsEnabled = false;
+            Page.Write("Restore", d =>
+            {
+                var r = fx.ReadProfile();
+                if (!r.Known || r.Value != p) throw new DeviceException("The active profile changed - pick profile " + p + " first");
+                fx.RestoreProfileRaw(raw);
+                PerKeyProfileInfo t = null;
+                try { t = fx.ReadProfileInfo(p); } catch (DeviceException) { }
+                return Tuple.Create(t, t != null ? t.Description : "restored");
+            }, res =>
+            {
+                lock (backups) backups.Remove(p);
+                prof.ShowDescription(p, res.Item2);
+                OnProfile(p, res.Item1);
+                SyncUndo();
+                Page.ShowMessage("Profile " + p + "'s original lighting is back.", false);
+            }, () => undoBtn.IsEnabled = true);
+        }
+
+        void SyncUndo()
+        {
+            bool has;
+            lock (backups) has = backups.ContainsKey(prof.Profile);
+            undoBtn.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    // ======================================================================== zone lighting (IZoneLighting)
+    sealed class LightingCard : UiCard
+    {
+        readonly IZoneLighting L;
+        readonly string[] zones;
+        readonly Color[] cols;
+        int bright, zone = -1;            // -1 = all zones
+        bool lightSet;                    // false until a colour is known (written by OpenPeriph or read back)
+        readonly string prefix, legacy;
+        readonly List<RadioButton> swatches = new List<RadioButton>();
+        readonly List<RadioButton> onOffChips = new List<RadioButton>();
+        readonly List<RadioButton> brightChips = new List<RadioButton>();   // devices with a few hardware levels (BrightnessLevels)
+        TextBox hexBox; FrameworkElement hexHost; bool customOpen; Slider brightSlider; SliderCommit brightCommit; TextBlock brightVal;
+        Ellipse prevTop; Border prevBottom; TextBlock prevCap;
+        readonly List<Border> prevZones = new List<Border>();
+        readonly DispatcherTimer timer;
+
+        public LightingCard(UiDevicePage p, IDevice d, IZoneLighting l) : base(p, d, "Lighting")
+        {
+            L = l;
+            zones = l.Zones;
+            cols = new Color[zones.Length];
+            prefix = "light." + UiSettings.Slug((d.Model != null ? d.Model.Vendor + " " + d.Model.Name : "device"));
+            legacy = d.Kind == DeviceKind.Headset ? "headset" : null;   // settings keys of the earlier single-headset UI
+            string first = Setting(0);
+            lightSet = first != null;
+            for (int i = 0; i < zones.Length; i++) cols[i] = ParseOr(Setting(i), Colors.White);
+            int b0;
+            bright = int.TryParse(Get(".brightness", null), out b0) ? Math.Max(0, Math.Min(100, b0)) : 60;
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+            timer.Tick += (o, e) => { timer.Stop(); Push(); };
+
+            Button hw = null;
+            if (l.CanReleaseLighting)   // only where the device really has a mode to hand back to
+            {
+                hw = K.Btn("Let " + KindWord + " control lighting", null, (o, e) =>
+                    Page.Write("Hardware mode", dv => L.ReleaseLighting(), () => { Page.ShowMessage("The " + KindWord + " is back in control of its own lighting.", false); Page.Refresh(false); }));
+                hw.ToolTip = "Switches the " + KindWord + " back to hardware mode, so it uses the lighting stored on it.";
+            }
+            string desc = d.Kind == DeviceKind.Headset ? "Applies instantly and stays after you close OpenPeriph, until the headset is turned off."
+                        : d.Kind == DeviceKind.Mouse ? "Applies instantly. Not stored on the mouse: it can return to its own lighting after sleep."
+                        : "Applies instantly.";
+            if (!l.LightingReadable && !l.OnOffOnly) desc += " The " + KindWord + " can't report its colors, so the preview shows what OpenPeriph last set.";
+            Panel.Children.Add(K.CardHeader("Lighting", desc, hw));
+
+            if (l.OnOffOnly) BuildOnOff();
+            else BuildColours();
+            if (!l.LightingVerified && d.Model != null && d.Model.VerifiedOnHardware && !d.IsDemo)
+            {
+                var n = K.T("This lighting control has not been tested on this model's hardware yet.", 12, "TextFaint");
+                n.Margin = new Thickness(0, K.S3, 0, 0);
+                Panel.Children.Add(n);
+            }
+        }
+
+        string Get(string suffix, string def)
+        {
+            string v = UiSettings.Get(prefix + suffix, null);
+            if (v == null && legacy != null) v = UiSettings.Get(legacy + suffix, null);
+            return v ?? def;
+        }
+
+        string Setting(int i) { return Get("." + UiSettings.Slug(zones[i]), null); }
+
+        static Color ParseOr(string s, Color def) { Color c; return K.TryParseHex(s, out c) ? c : def; }
+
+        /// <summary>Current zone colours (what the preview shows), for the effects card.</summary>
+        public Color[] ZoneColors { get { return (Color[])cols.Clone(); } }
+        /// <summary>Brightness chosen here (0-100), for the effects card (one brightness control per device page).</summary>
+        public int Brightness { get { return bright; } }
+
+        void BuildOnOff()
+        {
+            var w = K.Wrap();
+            foreach (var on in new[] { true, false })
+            {
+                var c = K.Chip(on ? "On" : "Off", "lonoff" + GetHashCode(), on);
+                c.MinWidth = 52;
+                bool v = on;
+                c.Checked += (o, e) =>
+                {
+                    if (Rendering) return;
+                    var colors = zones.Select(z => v ? Colors.White : Colors.Black).ToArray();
+                    Page.Write("Lighting", dv => L.SetZones(colors, v ? 100 : 0), null);
+                };
+                onOffChips.Add(c); w.Children.Add(c);
+            }
+            var note = K.T("This " + KindWord + " only switches its lights on or off.", 12, "TextFaint");
+            note.VerticalAlignment = VerticalAlignment.Center; note.Margin = new Thickness(6, 0, 0, 6);
+            w.Children.Add(note);
+            Panel.Children.Add(K.Row("Lights", null, w));
+        }
+
+        void BuildColours()
+        {
+            // controls first (same label column as every other card), preview on the right; in a narrow card the
+            // preview moves above the controls so the swatches and chips keep their room
+            var lg = new Grid();
+            lg.ColumnDefinitions.Add(new ColumnDefinition());
+            lg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            lg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            lg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var prev = BuildPreview();
+            lg.Children.Add(prev);
+            var ctl = new StackPanel();
+            lg.Children.Add(ctl);
+            Action<double> place = w =>
+            {
+                bool narrow = w > 0 && w < 640;
+                Grid.SetRow(prev, 0); Grid.SetColumn(prev, narrow ? 0 : 1);
+                Grid.SetRow(ctl, narrow ? 1 : 0); Grid.SetColumn(ctl, 0); Grid.SetColumnSpan(ctl, narrow ? 2 : 1);
+                prev.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+                prev.Margin = narrow ? new Thickness(K.LabelNow, 0, 0, K.S3) : new Thickness(K.S6, 0, 0, 0);
+            };
+            place(0);
+            lg.SizeChanged += (o, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) place(e.NewSize.Width); };
+
+            if (zones.Length > 1)
+            {
+                var zw = K.Wrap();
+                var all = K.Chip(zones.Length == 2 ? "Both" : "All", "zone" + GetHashCode(), -1);
+                all.IsChecked = true;
+                all.Checked += (o, e) => { zone = -1; SyncSwatches(); };
+                zw.Children.Add(all);
+                for (int i = 0; i < zones.Length; i++)
+                {
+                    var c = K.Chip(zones[i], "zone" + GetHashCode(), i);
+                    int zi = i;
+                    c.Checked += (o, e) => { zone = zi; SyncSwatches(); };
+                    zw.Children.Add(c);
+                }
+                ctl.Children.Add(K.Row("Zone", null, zw));
+            }
+
+            var colCol = new StackPanel();
+            var pal = K.Wrap();
+            for (int i = 0; i < K.Palette.Length; i++)
+            {
+                var sw = K.Swatch(K.Palette[i], "lcol" + GetHashCode(), K.PaletteNames[i]);
+                sw.Checked += (o, e) => { if (!Rendering) SetZoneColor((Color)((RadioButton)o).Tag); };
+                swatches.Add(sw); pal.Children.Add(sw);
+            }
+            pal.Children.Add(CustomColorButton(() => { customOpen = !customOpen; SyncSwatches(); if (customOpen) hexBox.Focus(); }));
+            colCol.Children.Add(pal);
+            // code box on its own line (only after "Custom...", or for a colour that is not a swatch)
+            hexHost = K.HexBox(out hexBox);
+            colCol.Children.Add(hexHost);
+            hexBox.KeyDown += (o, e) => { if (e.Key == System.Windows.Input.Key.Enter) ApplyHex(); };
+            hexBox.LostKeyboardFocus += (o, e) => ApplyHex();
+            ctl.Children.Add(K.Row("Color", null, colCol));
+
+            int levels = L.BrightnessLevels;
+            if (levels >= 2 && levels <= 10)
+            {
+                // the hardware has only a few levels (Legion 4-zone: low / high): chips, not a 0-100 slider that pretends
+                // more. "Off" is the first chip (no separate "Lights off" button).
+                var bw = K.Wrap();
+                var offChip = K.Chip("Off", "lbr" + GetHashCode(), 0);
+                offChip.MinWidth = 52;
+                offChip.Checked += (o, e) => { if (Rendering) return; bright = 0; UpdatePreview(); Queue(); };
+                brightChips.Add(offChip); bw.Children.Add(offChip);
+                for (int i = 1; i <= levels; i++)
+                {
+                    int v = LevelValue(i, levels);
+                    var c = K.Chip(levels == 2 ? (i == 1 ? "Low" : "High") : i.ToString(CultureInfo.InvariantCulture), "lbr" + GetHashCode(), v);
+                    c.MinWidth = 52;
+                    c.Checked += (o, e) => { if (Rendering) return; bright = (int)((RadioButton)o).Tag; UpdatePreview(); Queue(); };
+                    brightChips.Add(c); bw.Children.Add(c);
+                }
+                if (bright > 0) bright = Snap(bright);
+                ctl.Children.Add(K.Row("Brightness", null, bw));
+                ShowBright(bright);
+            }
+            else
+            {
+                brightSlider = new Slider { Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 10, Value = bright, VerticalAlignment = VerticalAlignment.Center };
+                brightVal = K.ValueText(K.ValueCol); brightVal.Text = BrightText(bright);
+                brightSlider.ValueChanged += (o, e) => { bright = (int)Math.Round(brightSlider.Value); brightVal.Text = BrightText(bright); UpdatePreview(); };
+                brightCommit = new SliderCommit(brightSlider, v => Queue());
+                brightSlider.ToolTip = "0 turns the lights off";
+                ctl.Children.Add(K.Row("Brightness", null, K.SliderRow(brightSlider, brightVal)));
+            }
+            Panel.Children.Add(lg);
+            SyncSwatches();
+            UpdatePreview();
+        }
+
+        static int LevelValue(int i, int levels) { return (int)Math.Round(100.0 * i / levels); }
+        static string BrightText(int v) { return v <= 0 ? "Off" : v + "%"; }
+
+        /// <summary>The level value a brightness 1-100 lands on (the driver maps the same way: 1-50 low, 51-100 high for 2 levels).</summary>
+        int Snap(int v)
+        {
+            int n = L.BrightnessLevels;
+            if (v <= 0 || n < 2) return v;
+            return LevelValue(Math.Max(1, Math.Min(n, (int)Math.Ceiling(v * n / 100.0))), n);
+        }
+
+        void ShowBright(int v)
+        {
+            bool old = Page.Rendering;
+            Page.Rendering = true;
+            try
+            {
+                if (brightCommit != null) { brightCommit.Set(v); brightVal.Text = BrightText(v); }
+                foreach (var c in brightChips) c.IsChecked = (int)c.Tag == (v > 0 ? Snap(v) : 0);
+            }
+            finally { Page.Rendering = old; }
+        }
+
+        FrameworkElement BuildPreview()
+        {
+            var wrap = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+            if (Dev.Kind == DeviceKind.Headset && zones.Length == 2)
+            {
+                // ear cup: zone 1 = logo (round), zone 2 = strip
+                var cup = new Grid { Width = 104, Height = 120, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) };
+                var shell = new Border { CornerRadius = new CornerRadius(52), BorderThickness = new Thickness(1) };
+                shell.SetResourceReference(Border.BackgroundProperty, "Control");
+                shell.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
+                cup.Children.Add(shell);
+                var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                prevTop = new Ellipse { Width = 34, Height = 34 };
+                prevBottom = new Border { Width = 40, Height = 7, CornerRadius = new CornerRadius(3.5), Margin = new Thickness(0, 20, 0, 0) };
+                sp.Children.Add(prevTop); sp.Children.Add(prevBottom);
+                cup.Children.Add(sp);
+                wrap.Children.Add(cup);
+            }
+            else
+            {
+                // generic: one rounded block per zone, side by side (keyboards read left to right)
+                var box = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(8), Margin = new Thickness(0, 6, 0, 0) };
+                box.SetResourceReference(Border.BackgroundProperty, "Control");
+                box.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
+                var row = new StackPanel { Orientation = zones.Length > 3 || Dev.Kind == DeviceKind.Keyboard ? Orientation.Horizontal : Orientation.Vertical };
+                foreach (var z in zones)
+                {
+                    bool horiz = row.Orientation == Orientation.Horizontal;
+                    var b = new Border { Width = horiz ? 26 : 88, Height = horiz ? 40 : 16, CornerRadius = new CornerRadius(4), Margin = new Thickness(horiz ? 2 : 0, horiz ? 0 : 3, horiz ? 2 : 0, horiz ? 0 : 3), ToolTip = z };
+                    prevZones.Add(b); row.Children.Add(b);
+                }
+                box.Child = row;
+                wrap.Children.Add(box);
+            }
+            prevCap = K.T("", K.FsCaption, "TextFaint"); prevCap.HorizontalAlignment = HorizontalAlignment.Center; prevCap.TextAlignment = TextAlignment.Center;
+            prevCap.Margin = new Thickness(0, 8, 0, 0); prevCap.MaxWidth = 130;
+            wrap.Children.Add(prevCap);
+            return wrap;
+        }
+
+        void UpdatePreview()
+        {
+            if (prevCap == null) return;
+            prevCap.Text = lightSet ? "Preview" : "Not set yet";
+            double a = !lightSet || bright <= 0 ? 0.0 : 0.25 + 0.75 * bright / 100.0;
+            Color bg = UiTheme.Get("Control");
+            if (prevTop != null)
+            {
+                prevTop.Fill = new SolidColorBrush(Mix(bg, cols[0], a));
+                prevBottom.Background = new SolidColorBrush(Mix(bg, cols[1], a));
+            }
+            for (int i = 0; i < prevZones.Count; i++)
+            {
+                prevZones[i].Background = new SolidColorBrush(Mix(bg, cols[i], a));
+                prevZones[i].BorderThickness = new Thickness(1);
+                prevZones[i].SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            }
+        }
+
+        static Color Mix(Color a, Color b, double t)
+        {
+            return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+        }
+
+        Color Current { get { return cols[zone < 0 ? 0 : zone]; } }
+
+        void SyncSwatches()
+        {
+            bool old = Page.Rendering;
+            Page.Rendering = true;
+            try
+            {
+                foreach (var s in swatches) s.IsChecked = lightSet && ((Color)s.Tag) == Current;
+                if (hexBox != null && !hexBox.IsKeyboardFocused) hexBox.Text = lightSet ? K.Hex(Current) : "";
+                bool offPalette = lightSet && !swatches.Any(s => (Color)s.Tag == Current);
+                if (hexHost != null) hexHost.Visibility = customOpen || offPalette ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { Page.Rendering = old; }
+        }
+
+        void SetZoneColor(Color c)
+        {
+            lightSet = true;
+            for (int i = 0; i < cols.Length; i++) if (zone < 0 || zone == i) cols[i] = c;
+            if (bright == 0) { bright = Snap(60); ShowBright(bright); }
+            SyncSwatches();
+            UpdatePreview();
+            Queue();
+        }
+
+        void ApplyHex()
+        {
+            Color c;
+            if (K.TryParseHex(hexBox.Text, out c))
+            {
+                if (c != Current || !lightSet) SetZoneColor(c);
+            }
+            else hexBox.Text = lightSet ? K.Hex(Current) : "";
+        }
+
+        void Queue() { timer.Stop(); timer.Start(); }
+
+        void Push()
+        {
+            var c = (Color[])cols.Clone(); int br = bright;
+            lightSet = true; UpdatePreview();
+            for (int i = 0; i < zones.Length; i++) UiSettings.Set(prefix + "." + UiSettings.Slug(zones[i]), K.Hex(c[i]));
+            UiSettings.Set(prefix + ".brightness", br.ToString(CultureInfo.InvariantCulture));
+            Page.Write("Lighting", d => L.SetZones(c, br), null);
+        }
+
+        public override object Read(IDevice d, bool full) { return L.LightingReadable ? (object)L.ReadZones() : null; }
+
+        public override void Render(object snap)
+        {
+            if (!(snap is Reading<Color[]>)) return;
+            var r = (Reading<Color[]>)snap;
+            if (!r.Known || r.Value == null) return;
+            for (int i = 0; i < cols.Length && i < r.Value.Length; i++) cols[i] = r.Value[i];
+            lightSet = true;
+            if (L.OnOffOnly) { bool on = r.Value.Any(x => x.R + x.G + x.B > 0); foreach (var c in onOffChips) c.IsChecked = (bool)c.Tag == on; return; }
+            SyncSwatches(); UpdatePreview();
+        }
+    }
+
+    // ======================================================================== zone effects (IZoneEffects, write-only)
+    sealed class ZoneEffectsCard : UiCard
+    {
+        readonly IZoneEffects fx;
+        readonly LightingCard lighting;
+        readonly List<RadioButton> effChips = new List<RadioButton>(), speedChips = new List<RadioButton>(), levelChips = new List<RadioButton>(), dirChips = new List<RadioButton>();
+        readonly FrameworkElement speedRow, dirRow;
+        readonly TextBlock last;
+        string effect, dir; int speed, level;
+
+        public ZoneEffectsCard(UiDevicePage p, IDevice d, IZoneEffects fx, LightingCard lighting) : base(p, d, "Effects")
+        {
+            this.fx = fx; this.lighting = lighting;
+            var names = fx.EffectNames ?? new string[0];
+            effect = names.FirstOrDefault(n => n.Equals("Static", StringComparison.OrdinalIgnoreCase)) ?? names.FirstOrDefault();
+            speed = fx.MinSpeed; level = fx.MaxLevel;
+            dir = fx.Directions != null && fx.Directions.Length > 0 ? fx.Directions[0] : null;
+
+            var apply = K.Btn("Apply", null, (o, e) => Apply());
+            var hb = new StackPanel { Orientation = Orientation.Horizontal };
+            if (lighting == null)   // otherwise the lighting card above has "Lights off"
+            {
+                var off = K.IconBtn(G.LightsOff, "Lights off", null, (o, e) => Page.Write("Lights off", dv => fx.LightsOff(), () => Page.Refresh(false)));
+                off.Margin = new Thickness(0, 0, 8, 0);
+                hb.Children.Add(off);
+            }
+            hb.Children.Add(apply);
+            Panel.Children.Add(K.CardHeader("Effects", "Runs on the " + KindWord + " itself" + (lighting != null ? ", in the zone colors and brightness above" : "") + ".", hb));
+
+            var ew = K.Wrap();
+            foreach (var n in names)
+            {
+                var c = K.Chip(K.Words(n), "zfx" + GetHashCode(), n);
+                c.Checked += (o, e) => { if (!Rendering) { effect = (string)((RadioButton)o).Tag; Sync(); } };
+                effChips.Add(c); ew.Children.Add(c);
+            }
+            Panel.Children.Add(K.Row("Effect", null, ew));
+
+            var sw = K.Wrap();
+            for (int s = fx.MinSpeed; s <= fx.MaxSpeed; s++)
+            {
+                var c = K.Chip(s.ToString(CultureInfo.InvariantCulture), "zfs" + GetHashCode(), s);
+                c.MinWidth = 44;
+                c.Checked += (o, e) => { if (!Rendering) speed = (int)((RadioButton)o).Tag; };
+                speedChips.Add(c); sw.Children.Add(c);
+            }
+            speedRow = K.Row("Speed", null, sw);
+            Panel.Children.Add(speedRow);
+
+            var lw = K.Wrap();
+            int nLevels = fx.MaxLevel - fx.MinLevel + 1;
+            for (int l = fx.MinLevel; l <= fx.MaxLevel; l++)
+            {
+                string label = nLevels == 2 ? (l == fx.MinLevel ? "Low" : "High") : l.ToString(CultureInfo.InvariantCulture);
+                var c = K.Chip(label, "zfl" + GetHashCode(), l);
+                c.MinWidth = 52;
+                c.Checked += (o, e) => { if (!Rendering) level = (int)((RadioButton)o).Tag; };
+                levelChips.Add(c); lw.Children.Add(c);
+            }
+            // with a Lighting card above, its Brightness is the one control (no second Low/High row here)
+            if (lighting == null) Panel.Children.Add(K.Row("Brightness", null, lw));
+
+            var dw = K.Wrap();
+            foreach (var dn in fx.Directions ?? new string[0])
+            {
+                var c = K.Chip(K.Words(dn), "zfd" + GetHashCode(), dn);
+                c.Checked += (o, e) => { if (!Rendering) dir = (string)((RadioButton)o).Tag; };
+                dirChips.Add(c); dw.Children.Add(c);
+            }
+            dirRow = K.Row("Direction", null, dw);
+            Panel.Children.Add(dirRow);
+
+            last = K.T("", 12, "TextFaint"); last.Margin = new Thickness(0, K.S3, 0, 0);
+            Panel.Children.Add(last);
+            Sync();
+        }
+
+        void Sync()
+        {
+            bool old = Page.Rendering; Page.Rendering = true;
+            try
+            {
+                foreach (var c in effChips) c.IsChecked = (string)c.Tag == effect;
+                foreach (var c in speedChips) c.IsChecked = (int)c.Tag == speed;
+                foreach (var c in levelChips) c.IsChecked = (int)c.Tag == level;
+                foreach (var c in dirChips) c.IsChecked = (string)c.Tag == dir;
+                bool st = effect != null && effect.Equals("Static", StringComparison.OrdinalIgnoreCase);
+                speedRow.Visibility = st ? Visibility.Collapsed : Visibility.Visible;
+                dirRow.Visibility = effect != null && effect.IndexOf("Wave", StringComparison.OrdinalIgnoreCase) >= 0 && dirChips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { Page.Rendering = old; }
+        }
+
+        void Apply()
+        {
+            if (effect == null) return;
+            string e = effect, dn = effect.IndexOf("Wave", StringComparison.OrdinalIgnoreCase) >= 0 ? dir : null;
+            int s = speed, l = level;
+            var zc = lighting != null ? lighting.ZoneColors : null;
+            if (lighting != null)
+            {
+                // the lighting card's brightness (0-100, snapped to the hardware levels) -> this card's level range
+                int n = fx.MaxLevel - fx.MinLevel + 1, b = lighting.Brightness;
+                l = b <= 0 ? fx.MinLevel : fx.MinLevel + Math.Max(0, Math.Min(n - 1, (int)Math.Ceiling(b * n / 100.0) - 1));
+            }
+            Page.Write("Effect", dv => fx.SetEffect(e, s, l, zc, dn), () => Page.Refresh(false));
+        }
+
+        public override object Read(IDevice d, bool full) { return fx.LastSet; }
+
+        public override void Render(object snap)
+        {
+            var r = (Reading<string>)snap;
+            last.Text = r.Known ? Capital(r.Value) + "." : "The " + KindWord + " can't report its current effect (" + r.Why + ").";
+        }
+
+        static string Capital(string s) { return string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1); }
+    }
+
+    // ======================================================================== DPI
+    sealed class DpiCard : UiCard
+    {
+        readonly IDpi dpi;
+        readonly TextBlock big, mn, mx;
+        readonly Slider slider; readonly SliderCommit commit;
+        readonly WrapPanel presets;
+        readonly List<RadioButton> presetChips = new List<RadioButton>();
+        volatile int[] choices;
+        bool built, presetSilent;
+
+        sealed class S { public int[] Choices; public Reading<int> Dpi; }
+
+        public DpiCard(UiDevicePage p, IDevice d, IDpi dpi) : base(p, d, "Sensitivity")
+        {
+            this.dpi = dpi;
+            Panel.Children.Add(K.CardHeader("Sensitivity", "Not saved to the " + KindWord + ": the DPI button, sleep or a power cycle can bring back the stored value.", null));
+            // same label/control columns as every other card: [DPI | big value, presets, slider with its range]
+            var col = new StackPanel();
+            var bigRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, -4, 0, K.S2) };
+            big = K.T("-", 28, "Text", FontWeights.SemiBold); big.FontFamily = UiTheme.DisplayFont;
+            var unit = K.T("DPI", K.FsBody, "TextDim"); unit.VerticalAlignment = VerticalAlignment.Bottom; unit.Margin = new Thickness(K.S2, 0, 0, 6);
+            bigRow.Children.Add(big); bigRow.Children.Add(unit);
+            col.Children.Add(bigRow);
+            presets = K.Wrap(); presets.Margin = new Thickness(0, 0, 0, K.S1);
+            col.Children.Add(presets);
+            slider = new Slider { Minimum = 200, Maximum = 12000, SmallChange = 50, LargeChange = 400, VerticalAlignment = VerticalAlignment.Center };
+            slider.ValueChanged += (o, e) => { big.Text = ((int)Math.Round(slider.Value)).ToString(CultureInfo.InvariantCulture); big.ToolTip = null; };
+            commit = new SliderCommit(slider, v => SetDpi((int)Math.Round(v)));
+            // the slider ends where every other slider ends: at the value column
+            var sg = new Grid { Margin = new Thickness(0, 0, K.ValueCol, 0) };
+            var ss = new StackPanel();
+            ss.Children.Add(slider);
+            var rng = new Grid { Margin = new Thickness(0, 2, 0, 0) };
+            mn = K.T("", K.FsCaption, "TextFaint"); mx = K.T("", K.FsCaption, "TextFaint"); mx.HorizontalAlignment = HorizontalAlignment.Right;
+            rng.Children.Add(mn); rng.Children.Add(mx);
+            ss.Children.Add(rng);
+            sg.Children.Add(ss);
+            col.Children.Add(sg);
+            Panel.Children.Add(K.Row("DPI", null, col));
+        }
+
+        void Build(int[] c)
+        {
+            built = true;
+            if (c == null || c.Length == 0) return;
+            slider.Minimum = c[0]; slider.Maximum = c[c.Length - 1];
+            if (c.Length > 1)
+            {
+                int step = c[1] - c[0];
+                bool even = step > 0;
+                for (int i = 2; i < c.Length && even; i++) if (c[i] - c[i - 1] != step) even = false;
+                if (even) { slider.TickFrequency = step; slider.IsSnapToTickEnabled = true; slider.SmallChange = step; }
+            }
+            mn.Text = c[0].ToString(CultureInfo.InvariantCulture); mx.Text = c[c.Length - 1].ToString(CultureInfo.InvariantCulture);
+            foreach (int v in new[] { 400, 800, 1200, 1600, 2400, 3200, 6400 })
+            {
+                if (!c.Contains(v)) continue;
+                var ch = K.Chip(v.ToString(CultureInfo.InvariantCulture), "dpip" + GetHashCode(), v);
+                ch.MinWidth = 56;
+                int vv = v;
+                ch.Checked += (s, e) => { if (!Rendering && !presetSilent) { commit.Set(vv); big.Text = vv.ToString(CultureInfo.InvariantCulture); SetDpi(vv); } };
+                presetChips.Add(ch); presets.Children.Add(ch);
+            }
+        }
+
+        void SyncPresets(int v)
+        {
+            presetSilent = true;
+            try { foreach (var c in presetChips) c.IsChecked = (int)c.Tag == v; }
+            finally { presetSilent = false; }
+        }
+
+        void SetDpi(int v)
+        {
+            Page.Write("DPI", d => dpi.SetDpi(v), got => { commit.Set(got); big.Text = got.ToString(CultureInfo.InvariantCulture); SyncPresets(got); });
+        }
+
+        public override object Read(IDevice d, bool full)
+        {
+            var s = new S();
+            if (choices == null) { var c = dpi.ReadDpiChoices(); if (c != null && c.Length > 0) { Array.Sort(c); choices = c; } }
+            s.Choices = choices;
+            s.Dpi = dpi.ReadDpi();
+            return s;
+        }
+
+        public override void Render(object snap)
+        {
+            var s = (S)snap;
+            if (!built && s.Choices != null) Build(s.Choices);
+            if (!s.Dpi.Known)
+            {
+                big.Text = "\u2013"; big.ToolTip = Why(s.Dpi.Why, "the DPI");
+                SyncPresets(-1);
+                return;
+            }
+            commit.Set(s.Dpi.Value);
+            big.Text = s.Dpi.Value.ToString(CultureInfo.InvariantCulture); big.ToolTip = null;
+            SyncPresets(s.Dpi.Value);
+        }
+    }
+
+    // ======================================================================== onboard profiles
+    sealed class OnboardCard : UiCard
+    {
+        readonly IOnboardProfiles ob;
+        readonly CheckBox sw; readonly TextBlock label, desc;
+        /// <summary>Last known mode (null = unknown). The polling-rate card reads this.</summary>
+        public bool? On;
+        public event Action ModeChanged;
+
+        sealed class S { public Reading<bool> Mode; public Reading<int> Active; }
+
+        public OnboardCard(UiDevicePage p, IDevice d, IOnboardProfiles ob) : base(p, d, "Onboard profile")
+        {
+            this.ob = ob;
+            sw = K.Switch();
+            sw.Click += (o, e) =>
+            {
+                bool want = sw.IsChecked == true;
+                Page.Write("Onboard profile", dv => { ob.SetOnboardMode(want); return ob.ReadOnboardMode(); }, r => { Show(r.Known ? r : Reading<bool>.Of(want), Reading<int>.Unknown("not read")); Page.Refresh(false); });
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            label = K.T("", 13, "TextDim"); label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new Thickness(0, 0, 10, 0);
+            row.Children.Add(label); row.Children.Add(sw);
+            Panel.Children.Add(K.CardHeader("Onboard profile", null, row));
+            desc = K.T("", K.FsSmall, "TextDim"); desc.Margin = new Thickness(0, -6, 0, 0);
+            Panel.Children.Add(desc);
+        }
+
+        void Show(Reading<bool> mode, Reading<int> active)
+        {
+            if (!mode.Known)
+            {
+                On = null;
+                sw.IsEnabled = false; sw.IsChecked = false;
+                label.Text = "?"; label.ToolTip = "Couldn't read the mode (" + mode.Why + ")";
+                desc.Text = "Couldn't read whether the onboard profile is on.";
+            }
+            else
+            {
+                On = mode.Value;
+                sw.IsEnabled = true; sw.IsChecked = mode.Value;
+                label.Text = mode.Value ? "On" : "Off"; label.ToolTip = null;
+                desc.Text = mode.Value
+                    ? "Uses the settings stored on the " + KindWord + (active.Known ? " (profile " + active.Value + ")" : "") + "."
+                    : "OpenPeriph sets the polling rate. Stays off after you close OpenPeriph.";
+            }
+            var h = ModeChanged; if (h != null) h();
+        }
+
+        public override object Read(IDevice d, bool full)
+        {
+            var s = new S { Mode = ob.ReadOnboardMode(), Active = Reading<int>.Unknown("not read") };
+            if (s.Mode.Known && s.Mode.Value) s.Active = ob.ReadActiveProfile();
+            return s;
+        }
+
+        public override void Render(object snap) { var s = (S)snap; Show(s.Mode, s.Active); }
+    }
+
+    // ======================================================================== polling rate
+    sealed class RateCard : UiCard
+    {
+        readonly IReportRate rr;
+        readonly OnboardCard onboard;
+        readonly WrapPanel panel;
+        readonly TextBlock hint, unknown;
+        readonly List<RadioButton> chips = new List<RadioButton>();
+        volatile int[] choices;
+        bool built;
+        int? current;
+
+        sealed class S { public int[] Choices; public Reading<int> Rate; }
+
+        public RateCard(UiDevicePage p, IDevice d, IReportRate rr, OnboardCard onboard) : base(p, d, "Polling rate")
+        {
+            this.rr = rr; this.onboard = onboard;
+            Panel.Children.Add(K.CardHeader("Polling rate", "How often the " + KindWord + " reports its position.", null));
+            panel = K.Wrap();
+            unknown = K.Status("");
+            hint = K.T("", K.FsSmall, "TextFaint"); hint.Margin = new Thickness(0, K.S1, 0, 0);
+            var col = new StackPanel();
+            col.Children.Add(panel); col.Children.Add(unknown); col.Children.Add(hint);
+            Panel.Children.Add(K.Row("Rate", null, col));
+            if (onboard != null) onboard.ModeChanged += SyncMode;
+        }
+
+        static string Hz(int us) { return us > 0 ? (1000000 / us).ToString(CultureInfo.InvariantCulture) + " Hz" : "?"; }
+
+        void Build(int[] c)
+        {
+            built = true;
+            // slowest first (125 Hz ... 8000 Hz), like the vendor apps
+            foreach (int us in c.OrderByDescending(x => x))
+            {
+                var ch = K.Chip(Hz(us), "rate" + GetHashCode(), us);
+                ch.MinWidth = 72;
+                int u = us;
+                ch.Checked += (s, e) =>
+                {
+                    if (Rendering) return;
+                    // never switches onboard mode silently: allowHostMode = false
+                    Page.Write("Polling rate", dv => rr.SetRateUs(u, false), got => { current = got; Sync(); Page.Refresh(false); });
+                };
+                chips.Add(ch); panel.Children.Add(ch);
+            }
+        }
+
+        void Sync()
+        {
+            foreach (var x in chips) x.IsChecked = current.HasValue && (int)x.Tag == current.Value;
+            SyncMode();
+        }
+
+        void SyncMode()
+        {
+            bool locked = onboard != null && onboard.On == true;
+            foreach (var c in chips) c.IsEnabled = !locked;
+            hint.Text = locked ? "Turn off Onboard profile to change this." : "Applied instantly.";
+        }
+
+        public override object Read(IDevice d, bool full)
+        {
+            var s = new S();
+            if (choices == null) { var c = rr.ReadRateChoicesUs(); if (c != null && c.Length > 0) choices = c; }
+            s.Choices = choices;
+            s.Rate = rr.ReadRateUs();
+            return s;
+        }
+
+        public override void Render(object snap)
+        {
+            var s = (S)snap;
+            if (!built && s.Choices != null) Build(s.Choices);
+            if (s.Rate.Known) { current = s.Rate.Value; K.SetStatus(unknown, null, null); }
+            else { current = null; K.SetStatus(unknown, "Not reported - pick one", Why(s.Rate.Why, "the polling rate")); }
+            Sync();
+        }
+    }
+
+    // ======================================================================== on this PC (Windows audio for this headset)
+    /// <summary>Host-side settings for any headset that is also a Windows audio device: "Hear mic through Windows" (Windows
+    /// "Listen to this device", MicMonitor.cs) with the microphone level / boost, and a link to the Equalizer page for the
+    /// headset's output. The Windows endpoints are found by name (IHostEq's pack name first, then the model name); rows
+    /// without a matching endpoint are hidden. Reads go through Windows Core Audio off the UI thread, at most every 5 s;
+    /// nothing is read or written for demo devices.</summary>
+    sealed class PcAudioCard : UiCard
+    {
+        readonly string[] hints;   // names the headset's Windows endpoints may contain, best first
+        string audio;              // the hint that matched (Equalizer link); the first hint until one matches
+        readonly CheckBox listen;
+        readonly TextBlock listenState, micVal, boostVal, note, eqText;
+        readonly Slider mic, boost;
+        readonly SliderCommit micCommit, boostCommit;
+        readonly Grid micRow, boostRow;
+        MicMonitor mon;
+        MicMonitorState state;
+        DateTime lastRead = DateTime.MinValue;
+        bool reading, silent;
+
+        sealed class Snap { public MicMonitor Mon; public MicMonitorState State; public string Error; public ApoStatus Eq; public string Name; }
+
+        public PcAudioCard(UiDevicePage p, IDevice d) : base(p, d, "On this PC")
+        {
+            var eq = d.Cap<IHostEq>();
+            var h = new List<string>();
+            if (eq != null && !string.IsNullOrEmpty(eq.AudioDeviceName)) h.Add(eq.AudioDeviceName);
+            if (d.Model != null && !string.IsNullOrEmpty(d.Model.Name))
+            {
+                if (!string.IsNullOrEmpty(d.Model.Vendor)) h.Add(d.Model.Vendor + " " + d.Model.Name);
+                h.Add(d.Model.Name);
+            }
+            hints = h.Where(x => x.Trim().Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            audio = hints.Length > 0 ? hints[0] : EqualizerApo.DeviceName;
+            Panel.Children.Add(K.CardHeader("On this PC", "Windows audio settings for this headset. Windows keeps them after OpenPeriph closes.", null));
+
+            listen = K.Switch();
+            System.Windows.Automation.AutomationProperties.SetName(listen, ListenName);
+            listenState = K.T("", K.FsBody, "TextDim"); listenState.VerticalAlignment = VerticalAlignment.Center; listenState.Margin = new Thickness(K.S3, 0, 0, 0);
+            var ls = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32 };
+            ls.Children.Add(listen); ls.Children.Add(listenState);
+            listen.ToolTip = ListenName + ": Windows plays your microphone into the headset (\"Listen to this device\"). Louder than the headset sidetone, with a slight delay. Keeps running after OpenPeriph closes.";
+            listen.Checked += (o, e) => { if (!silent) SetListen(true); };
+            listen.Unchecked += (o, e) => { if (!silent) SetListen(false); };
+            listenRow = K.Row(ListenName, "Louder, slight delay", ls);
+            Panel.Children.Add(listenRow);
+
+            mic = new Slider { Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10, VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(mic, "Microphone level");
+            micVal = K.ValueText(K.ValueCol);
+            mic.ValueChanged += (o, e) => micVal.Text = Math.Round(mic.Value) + "%";
+            micCommit = new SliderCommit(mic, v => Act("set the microphone level", m => m.SetMicLevelPercent(v)));
+            micRow = K.Row("Mic level", "Also used for calls", K.SliderRow(mic, micVal));
+            Panel.Children.Add(micRow);
+
+            boost = new Slider { Minimum = 0, Maximum = 30, SmallChange = 10, LargeChange = 10, IsSnapToTickEnabled = true, TickFrequency = 10, VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(boost, "Microphone boost in decibels");
+            boostVal = K.ValueText(K.ValueCol);
+            boost.ValueChanged += (o, e) => boostVal.Text = "+" + boost.Value.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
+            boostCommit = new SliderCommit(boost, v => Act("set the microphone boost", m => m.SetBoostDb(v)));
+            boostRow = K.Row("Mic boost", "Driver gain", K.SliderRow(boost, boostVal));
+            boostRow.Visibility = Visibility.Collapsed;
+            Panel.Children.Add(boostRow);
+
+            note = K.Note("", true);
+            Panel.Children.Add(note);
+
+            Panel.Children.Add(K.Divider());
+            var eqBtn = K.IconBtn(G.Eq, "Open Equalizer", null, (o, e) => UiMainWindow.OpenFeature("equalizer", audio));
+            eqBtn.ToolTip = "EQ and Boost for this headset's output, on the Equalizer page";
+            eqText = K.T("", K.FsSmall, "TextDim"); eqText.Margin = new Thickness(0, K.S2, 0, 0);
+            var er = new StackPanel();
+            eqBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            er.Children.Add(eqBtn); er.Children.Add(eqText);
+            Panel.Children.Add(K.Row("Equalizer", null, er));
+
+            Enable(false);
+            if (d.IsDemo)
+            {
+                listenState.Text = "Off";
+                micRow.Visibility = Visibility.Collapsed;
+                note.Text = "Demo device: Windows audio settings are not read or changed.";
+                eqText.Text = "Equalizer APO applies the EQ to the headset's Windows output.";
+            }
+            else note.Text = "Reading Windows audio settings...";
+        }
+
+        /// <summary>One name for the Windows "Listen to this device" feature everywhere (card, tooltip, About page).</summary>
+        public const string ListenName = "Hear mic through Windows";
+        readonly Grid listenRow;
+
+        void Enable(bool on)
+        {
+            listen.IsEnabled = on;
+            micRow.IsEnabled = boostRow.IsEnabled = on && state != null && state.MicLevel != null;
+            micRow.Opacity = boostRow.Opacity = micRow.IsEnabled ? 1 : 0.6;
+        }
+
+        // the device worker does not need to read anything for this card: Render() is the cue to refresh (throttled)
+        public override void Render(object snap)
+        {
+            if (Dev.IsDemo || reading || (DateTime.UtcNow - lastRead).TotalSeconds < 5) return;
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            reading = true;
+            string name = audio;
+            var names = hints;
+            var known = mon;
+            Task.Run(() =>
+            {
+                var s = new Snap { Name = name };
+                try
+                {
+                    s.Mon = known != null && known.IsAvailable ? known : null;
+                    if (s.Mon == null)
+                        foreach (var n in names)
+                        {
+                            s.Mon = MicMonitor.Find(n);
+                            if (s.Mon != null) { s.Name = n; break; }
+                        }
+                    if (s.Mon != null) s.State = s.Mon.ReadState();
+                }
+                catch (Exception ex) { s.Error = K.Friendly(ex); }
+                try { s.Eq = EqualizerApo.StatusFor(s.Name); } catch { s.Eq = ApoStatus.NotInstalled; }
+                return s;
+            }).ContinueWith(t =>
+            {
+                reading = false; lastRead = DateTime.UtcNow;
+                if (t.IsFaulted) return;
+                if (t.Result.Name != null) audio = t.Result.Name;
+                Show(t.Result);
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        void Show(Snap s)
+        {
+            mon = s.Mon; state = s.State;
+            silent = true;
+            try
+            {
+                if (state == null)
+                {
+                    // no matching Windows endpoint right now: hide the rows that need one, say why once
+                    listen.IsChecked = false;
+                    listenState.Text = "Not available";
+                    micRow.Visibility = boostRow.Visibility = Visibility.Collapsed;
+                    note.Text = s.Error ?? "Windows has no microphone and output for this headset right now. Turn the headset on to change these.";
+                    Enable(false);
+                }
+                else
+                {
+                    listen.IsChecked = state.Listening && state.TargetIsHeadset;
+                    listenState.Text = state.Listening && state.TargetIsHeadset ? "On" : "Off";
+                    micRow.Visibility = state.MicLevel != null ? Visibility.Visible : Visibility.Collapsed;
+                    if (state.MicLevel != null && !double.IsNaN(state.MicLevel.Percent)) { micCommit.Set(state.MicLevel.Percent); micVal.Text = Math.Round(state.MicLevel.Percent) + "%"; }
+                    if (state.Boost != null)
+                    {
+                        boost.Minimum = state.Boost.MinDb; boost.Maximum = Math.Max(state.Boost.MinDb + 1, state.Boost.MaxDb);
+                        boost.TickFrequency = boost.SmallChange = boost.LargeChange = state.Boost.StepDb > 0 ? state.Boost.StepDb : 1;
+                        boostCommit.Set(state.Boost.Db);
+                        boostVal.Text = "+" + state.Boost.Db.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
+                        boostRow.Visibility = Visibility.Visible;
+                    }
+                    else boostRow.Visibility = Visibility.Collapsed;
+                    string n = state.ListeningElsewhere
+                        ? "Windows is playing this microphone to another device (\"Listen to this device\"). Switching " + ListenName + " on moves it to the headset."
+                        : "Keeps running after OpenPeriph closes, until you switch it off here. With the headset sidetone on too, you hear your voice twice.";
+                    if (state.MicMuted) n = "The microphone is muted in Windows. " + n;
+                    note.Text = n;
+                    Enable(true);
+                }
+                eqText.Text = s.Eq == ApoStatus.Ready ? "Equalizer APO is ready for this headset." : EqualizerApo.Describe(s.Eq, audio);
+            }
+            finally { silent = false; }
+        }
+
+        void SetListen(bool on)
+        {
+            Act(on ? "turn " + ListenName + " on" : "turn " + ListenName + " off", m => { if (on) m.Enable(); else m.Disable(); });
+        }
+
+        /// <summary>Runs a MicMonitor change off the UI thread, then reads the state back.</summary>
+        void Act(string what, Action<MicMonitor> a)
+        {
+            var m = mon;
+            if (m == null || Dev.IsDemo || silent) return;
+            Task.Run(() => a(m)).ContinueWith(t =>
+            {
+                if (t.IsFaulted) Page.ShowError("Couldn't " + what + ": " + K.Friendly(t.Exception));
+                lastRead = DateTime.MinValue;
+                Refresh();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+    }
+}

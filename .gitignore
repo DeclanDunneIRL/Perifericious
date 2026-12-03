@@ -1,0 +1,19 @@
+# Build output (rebuild with app\build.ps1)
+app/bin/
+*.exe
+*.pdb
+*.part
+*.new
+
+# Local scratch / machine-specific captures
+app/shots/*-offline*.png
+*.jitprofile
+snap-*.json
+regbase/
+
+# Editors / OS
+.vs/
+.vscode/
+*.swp
+Thumbs.db
+desktop.ini

@@ -1,0 +1,9 @@
+main                  0 ms since Main       42 ms since process start
+theme                33 ms since Main       75 ms since process start
+win props            38 ms since Main       80 ms since process start
+pages                96 ms since Main      138 ms since process start
+rail                101 ms since Main      143 ms since process start
+window built        103 ms since Main      145 ms since process start
+first frame         126 ms since Main      168 ms since process start
+first scan          240 ms since Main      282 ms since process start
+first device page    354 ms since Main      396 ms since process start

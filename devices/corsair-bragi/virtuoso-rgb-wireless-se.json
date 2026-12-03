@@ -1,0 +1,20 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "VIRTUOSO RGB WIRELESS SE",
+  "verified_on_hardware": false,
+  "receivers": ["0x0A3E"],
+  "cables": ["0x0A3D", "0x0A3F"],
+  "headset_ids": ["0x0A3D", "0x0A3F"],
+  "cable_addrs": ["0x08", "0x09"],
+  "sidetone": "none",
+  "anc": "none",
+  "mic_prop": null,
+  "wired_sleep_prop37": true,
+  "lighting": { "layout": "planar", "length": 9, "zones": [{ "name": "Logo", "offset": 0 }, { "name": "Microphone", "offset": 2 }, { "name": "Indicator", "offset": 1 }] },
+  "capabilities": "battery, charging, firmware, auto-off, lighting (3 zones)",
+  "quirks": "Sidetone via Bragi not verified (HeadsetControl: the SE's sidetone is an audio-driver control). Wired SE answers on 0x09, refuses 0x08.",
+  "source": "HeadsetControl lib/devices/corsair_virtuoso_xt.hpp; OpenLinkHub src/devices/virtuosoSEW, virtuosoSEWU, headsetdongle"
+}

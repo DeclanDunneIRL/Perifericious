@@ -1,0 +1,23 @@
+{
+  "$comment": "TEMPLATE. Copy to devices\\<driver>\\<name>.json (built in, rebuild) or to a 'devices' folder next to OpenPeriph.exe / %APPDATA%\\OpenPeriph\\devices (no rebuild; always shown as Untested). Keys allowed in every pack: driver, vendor, name, kind, vid, verified_on_hardware, source, capabilities, notes, comment, $comment, $schema. Each driver adds its own keys (docs\\ADDING-DEVICES.md lists them); any other key makes the entry be skipped with a reason. Numbers may be written as 1234 or \"0x04D2\". This example adds two Logitech HID++ mice; replace every value.",
+  "driver": "logitech-hidpp",
+  "vendor": "Logitech",
+  "kind": "mouse",
+  "vid": "0x046D",
+  "source": "Solaar docs/devices/<the dump you took the IDs and features from>.txt",
+  "models": [
+    {
+      "name": "Example Wireless Mouse",
+      "wpids": ["0x40FF"],
+      "usb_pids": [],
+      "features": ["0x1004", "0x2201", "0x8060", "0x8100"],
+      "notes": "wpids = wireless product ID the receiver reports; features = HID++ 2.0 feature IDs from a real dump."
+    },
+    {
+      "name": "Example Wired Mouse",
+      "wpids": [],
+      "usb_pids": ["0xC0FF"],
+      "features": ["0x2201", "0x8060"]
+    }
+  ]
+}

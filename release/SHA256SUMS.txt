@@ -1,0 +1,2 @@
+b42e282bf56ac0fea05d6a8f641abc7dcd3fd9d8676844cd682b0291bd178e81 *OpenPeriph-0.2.0-portable.exe
+c226f2ffc98bfaf0fabb858ab013457bd371d7904c7eaafd4cf7c924b5447fcb *OpenPeriph-0.2.0-Setup.exe

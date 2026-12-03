@@ -1,0 +1,15 @@
+{
+  "driver": "hc-roccat",
+  "kind": "headset",
+  "comment": "Ports of Sapd/HeadsetControl @ beab03c6 lib/devices/*.hpp. protocol = the HeadsetControl device class this model uses; collection = which HID collection to open (get_hid_path rules).",
+  "models": [
+    { "vendor": "ROCCAT", "name": "Elo 7.1 Air", "vid": "0x1E7D", "pids": ["0x3A37"],
+      "protocol": "RcEloAir", "route": "Wireless", "collection": { "min_out": 64 },
+      "caps": ["auto-off", "lights"], "sidetone_steps": 0, "auto_off_choices": [0, 5, 10, 15, 30, 60], "source": "roccat_elo_7_1_air.hpp",
+      "notes": "lights on = white, off = black (no colour choice in HeadsetControl)" },
+    { "vendor": "ROCCAT", "name": "Elo 7.1 USB", "vid": "0x1E7D", "pids": ["0x3A34"],
+      "protocol": "RcEloUsb", "route": "USB cable", "collection": { "min_out": 16 },
+      "caps": ["lights"], "sidetone_steps": 0, "source": "roccat_elo_7_1_usb.hpp",
+      "notes": "lights on/off only" }
+  ]
+}

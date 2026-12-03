@@ -1,0 +1,20 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "VOID MAX WIRELESS v2",
+  "verified_on_hardware": false,
+  "receivers": ["0x2A05", "0x2A12"],
+  "cables": [],
+  "headset_ids": ["0x2A07", "0x2A10"],
+  "cable_addrs": ["0x08"],
+  "sidetone": "on-is-zero",
+  "anc": "always-write-off-byte",
+  "mic_prop": "0xA6",
+  "wired_sleep_prop37": false,
+  "lighting": { "layout": "alt", "length": 20, "zones": [{ "name": "Top", "offset": 0 }, { "name": "Bottom", "offset": 3 }] },
+  "capabilities": "battery, charging, firmware, sidetone, auto-off, mic boom, lighting (2 zones)",
+  "quirks": "Receiver 2A05 -> headset 2A07, 2A12 -> 2A10 (voidV2dongle getDevice). Cable PID not documented: wireless only.",
+  "source": "OpenLinkHub src/devices/voidV2W, voidV2dongle, devices.go"
+}

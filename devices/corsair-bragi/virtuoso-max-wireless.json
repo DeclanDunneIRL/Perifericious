@@ -1,0 +1,20 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "VIRTUOSO MAX WIRELESS",
+  "verified_on_hardware": false,
+  "receivers": ["0x2A02", "0x2A03"],
+  "cables": [],
+  "headset_ids": ["0x2A00", "0x2A01"],
+  "cable_addrs": ["0x08"],
+  "sidetone": "on-is-zero",
+  "anc": "off-when-enabling",
+  "mic_prop": null,
+  "wired_sleep_prop37": false,
+  "lighting": { "layout": "alt", "length": 20, "zones": [{ "name": "Left 1", "offset": 0 }, { "name": "Left 2", "offset": 3 }, { "name": "Left 3", "offset": 6 }, { "name": "Right 1", "offset": 9 }, { "name": "Right 2", "offset": 12 }, { "name": "Right 3", "offset": 15 }] },
+  "capabilities": "battery, charging, firmware, sidetone, auto-off, lighting (6 zones)",
+  "quirks": "ANC (0xD1, 0-2) must be 0 for sidetone; turning sidetone off leaves ANC untouched. Receiver 2A02 -> 2A00, 2A03 -> 2A01.",
+  "source": "HeadsetControl lib/devices/corsair_void_v2w.hpp; OpenLinkHub src/devices/virtuosomaxW, virtuosomaxdongle"
+}

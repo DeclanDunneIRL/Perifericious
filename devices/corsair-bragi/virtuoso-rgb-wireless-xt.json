@@ -1,0 +1,20 @@
+{
+  "driver": "corsair-bragi",
+  "vendor": "Corsair",
+  "kind": "headset",
+  "vid": "0x1B1C",
+  "name": "VIRTUOSO RGB WIRELESS XT",
+  "verified_on_hardware": false,
+  "receivers": ["0x0A64"],
+  "cables": ["0x0A62"],
+  "headset_ids": ["0x0A62"],
+  "cable_addrs": ["0x08", "0x09"],
+  "sidetone": "on-is-one",
+  "anc": "none",
+  "mic_prop": "0x8E",
+  "wired_sleep_prop37": true,
+  "lighting": { "layout": "planar", "length": 9, "zones": [{ "name": "Logo", "offset": 0 }, { "name": "Microphone", "offset": 2 }, { "name": "Indicator", "offset": 1 }] },
+  "capabilities": "battery, charging, firmware, sidetone, auto-off, mic mute, lighting (3 zones)",
+  "quirks": "Sidetone switch 0x46 is INVERTED (1 = on) per HeadsetControl (hardware-verified there); OpenLinkHub writes 0 = on - sources conflict. Mic state on prop 0x8E. Cabled XT re-enumerates as 0A62 and answers on 0x08.",
+  "source": "HeadsetControl lib/devices/corsair_virtuoso_xt.hpp; OpenLinkHub src/devices/virtuosorgbXTW, virtuosorgbXTWU, headsetdongle"
+}
