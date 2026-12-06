@@ -26,7 +26,7 @@ The pages are in three groups:
   - A page for each supported headset, keyboard or mouse that is present right now, built from what the device can do: battery, sidetone, auto power-off, lighting, keyboard profiles and effects, DPI, polling rate, and so on.
   - Unplugged devices disappear. A device whose receiver is present but which is asleep says so.
   - A compact, read-only Bluetooth list (connection state and battery, as Windows reports them).
-  - Headsets that are also Windows audio devices get an **On this PC** card: Hear mic through Windows ("Listen to this device"), mic level and boost, and a link to the equalizer.
+  - Headsets that are also Windows audio devices get an **On this PC** card: Sidetone boost (Perifericious plays your mic into the same headset with extra gain, only while it is open; calls are unchanged), Hear mic through Windows ("Listen to this device"), mic level and boost, and a link to the equalizer.
 - **Audio**
   - **Mixer**: pick the output and make it the default; master volume and mute; per-app volume and mute with live level meters.
   - **Equalizer** for any output, through [Equalizer APO](https://sourceforge.net/projects/equalizerapo/): a 10-band curve you can drag or type, optional parametric filters, built-in, iCUE and your own presets (save, rename, delete, import, export), Boost with a clipping indicator, and A/B compare. If Equalizer APO is missing, the page walks you through the 4 setup steps. Perifericious never downloads or installs it for you.
@@ -111,8 +111,9 @@ The format, the required dry-run tests and how a model becomes Verified are in *
 - A value the device cannot report shows `?` and is left alone until you choose one; nothing is made up.
 - Hardware tests always record the original, write, read back, restore and verify the restore. Write-only and profile-memory settings are only read in tests.
 - Anything that cannot be undone (for example some keyboard profiles) asks first, in the window.
-- Windows audio changes only happen when you ask. Hear mic through Windows never routes the mic to laptop speakers.
+- Windows audio changes only happen when you ask. Sidetone boost and Hear mic through Windows never play the mic into laptop speakers: both only target the same headset's output.
 - The network is used only by the Updates page, when you open it, to read the vendors' public update feeds.
+- Sidetone boost opens the microphone itself (Windows shows the microphone-in-use icon) and stops when Perifericious closes.
 - Hear mic through Windows and Equalizer APO are Windows features: they keep working after Perifericious closes, and the app says so where you turn them on.
 
 ## Credits

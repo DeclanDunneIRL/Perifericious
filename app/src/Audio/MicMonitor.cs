@@ -1,4 +1,5 @@
-// MicMonitor.cs - "Sidetone boost": hear your own voice louder than the headset's hardware sidetone allows.
+// MicMonitor.cs - "Hear mic through Windows": hear your own voice louder than the headset's hardware sidetone allows.
+// (Not "Sidetone boost": that is the in-app feature in SidetoneBoost.cs, which runs only while Perifericious is open.)
 //
 // Approach (docs\Sidetone.md): Windows' own "Listen to this device" on the headset's microphone endpoint, played back
 // through the SAME headset's output endpoint, at the microphone's capture level (+ "Microphone Boost" where the driver
@@ -82,7 +83,7 @@ namespace Perifericious
         }
     }
 
-    /// <summary>Sidetone boost through Windows "Listen to this device", routed only to the same headset's output.</summary>
+    /// <summary>"Hear mic through Windows": Windows "Listen to this device", routed only to the same headset's output.</summary>
     public sealed class MicMonitor
     {
         public readonly HeadsetEndpoints Endpoints;
@@ -183,7 +184,7 @@ namespace Perifericious
 
         // ---- listen on/off ---------------------------------------------------------------------------------------
 
-        /// <summary>Turns the sidetone boost on: routes Listen to this headset's output (verified by read-back BEFORE
+        /// <summary>Turns Listen on: routes it to this headset's output (verified by read-back BEFORE
         /// listening starts), then enables it. Optional: microphone level in percent (0-100) and boost in dB (snapped to
         /// the driver's step); pass a negative percent / NaN boost to leave them as they are.
         /// Note: the microphone level is also what other people hear in calls.</summary>
@@ -341,7 +342,7 @@ namespace Perifericious
 
         // ---- internals -------------------------------------------------------------------------------------------
 
-        static readonly Guid ThisPcContainer = new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF");
+        internal static readonly Guid ThisPcContainer = new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF");
         static readonly Guid FmtListen = new Guid("24DBB0FC-9311-4B3D-9CF0-18FF155639D4");
         static readonly PROPERTYKEY PkListenTarget = new PROPERTYKEY(FmtListen, 0);
         static readonly PROPERTYKEY PkListen = new PROPERTYKEY(FmtListen, 1);
@@ -352,7 +353,7 @@ namespace Perifericious
 
         // EndpointFormFactor: 0 network, 1 speakers, 2 line level, 3 headphones, 4 microphone, 5 headset, 6 handset,
         // 7 digital passthrough, 8 S/PDIF, 9 HDMI/DP, 10 unknown. Only personal outputs are allowed as a listen target.
-        static bool RenderFormFactorOk(int ff) { return ff == 3 || ff == 5 || ff == 6 || ff == 10; }
+        internal static bool RenderFormFactorOk(int ff) { return ff == 3 || ff == 5 || ff == 6 || ff == 10; }
 
         /// <summary>Defence in depth (For() accepts any endpoints): the listen target must be a headphone/headset output
         /// in the microphone's own container and never a built-in PC endpoint, so the mic is never played into speakers.</summary>
@@ -423,7 +424,7 @@ namespace Perifericious
             finally { Rel(en); }
         }
 
-        static IMMDevice GetDevice(IMMDeviceEnumerator en, string id)
+        internal static IMMDevice GetDevice(IMMDeviceEnumerator en, string id)
         {
             IMMDevice d;
             if (en.GetDevice(id, out d) != 0 || d == null) throw new DeviceException("The headset's audio device is not available.");

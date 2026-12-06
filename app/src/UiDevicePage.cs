@@ -207,6 +207,12 @@ namespace Perifericious
 
         public override void OnTick() { Refresh(false); }
 
+        // the page is dropped (device gone) or the app closes: cards stop what they run (Sidetone boost's audio thread)
+        public override void Close()
+        {
+            foreach (var c in cards) { try { c.Close(); } catch { } }
+        }
+
         void Retry()
         {
             // an open device that stopped answering may hold a stale handle (sleep / resume, USB reset): close and open it again

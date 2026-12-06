@@ -34,6 +34,7 @@ namespace Perifericious
         public double ShotScale;    // testing: render the screenshot at this scale (1.25, 1.5 = what 125 % / 150 % display scaling draws)
         public static bool Offline; // testing: never opens real devices (only --demo devices appear)
         public static bool EqDemo;  // testing: draw the equalizer as if Equalizer APO were installed and enabled (nothing is written)
+        public static bool DemoBoost; // testing: demo headsets show Sidetone boost on, with a made-up latency (no audio device is opened)
     }
 
     /// <summary>Shown while the first scan runs, and when nothing supported is plugged in.</summary>

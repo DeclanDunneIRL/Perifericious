@@ -41,6 +41,8 @@ namespace Perifericious
         public virtual object Read(IDevice d, bool full) { return null; }
         /// <summary>UI thread, with Page.Rendering set: show a Read result.</summary>
         public virtual void Render(object snap) { }
+        /// <summary>UI thread: the page is going away (device gone, or the app is closing). Stop anything the card runs.</summary>
+        public virtual void Close() { }
 
         protected bool Rendering { get { return Page.Rendering; } }
 
@@ -102,7 +104,7 @@ namespace Perifericious
             {
                 var pc = new PcAudioCard(p, d);
                 l.Add(pc);
-                if (ac != null) ac.Link(pc);   // "Want it louder?" under the sidetone slider points at Hear mic through Windows
+                if (ac != null) ac.Link(pc);   // "Want it louder?" under the sidetone slider points at Sidetone boost
             }
             var br = d.Cap<IBrightness>();
             if (br != null) l.Add(new BacklightCard(p, d, br));
@@ -256,7 +258,8 @@ namespace Perifericious
         /// <summary>The two quiet lines under the sidetone control (both hidden until they apply):
         ///   - the headset reports its mic muted (boom up): sidetone is silent then, so say why;
         ///   - sidetone is at its maximum: the headset can't go louder (VOID v2 firmware refuses more than 100 %), so point
-        ///     at Hear mic through Windows on the On this PC card. The link only scrolls there; it never switches it on.</summary>
+        ///     at Sidetone boost on the On this PC card (the better option: extra gain, short delay, calls unchanged). The link
+        ///     only scrolls there; it never switches it on.</summary>
         FrameworkElement Hints()
         {
             var sp = new StackPanel();
@@ -275,13 +278,13 @@ namespace Perifericious
             louderText.VerticalAlignment = VerticalAlignment.Center;
             var tl = new Border { MinHeight = 32, Child = louderText, Margin = new Thickness(0, 0, K.S2, 0) };
             var lc = new StackPanel { Orientation = Orientation.Horizontal };
-            lc.Children.Add(new TextBlock { Text = PcAudioCard.ListenName, VerticalAlignment = VerticalAlignment.Center });
+            lc.Children.Add(new TextBlock { Text = PcAudioCard.BoostName, VerticalAlignment = VerticalAlignment.Center });
             var chev = new TextBlock { Text = G.ChevronRight, FontFamily = UiTheme.Icons, FontSize = 9, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(K.S1 + 2, 1, 0, 0) };
             lc.Children.Add(chev);
             louderLink = new Button { Content = lc, FontSize = K.FsSmall, FontWeight = FontWeights.SemiBold, Padding = new Thickness(K.S2, 2, K.S2, 2), MinHeight = 32, Margin = new Thickness(-K.S2, 0, 0, 0) };   // link text lines up with the text when it wraps
             louderLink.SetResourceReference(FrameworkElement.StyleProperty, "GhostBtn");
             louderLink.ToolTip = "Shows it on this page. It stays off until you switch it on.";
-            System.Windows.Automation.AutomationProperties.SetName(louderLink, "Show " + PcAudioCard.ListenName);
+            System.Windows.Automation.AutomationProperties.SetName(louderLink, "Show " + PcAudioCard.BoostName);
             louderLink.Click += (o, e) => { if (pc != null) pc.Reveal(); };
             w.Children.Add(tl); w.Children.Add(louderLink);
             louder = w; sp.Children.Add(w);
@@ -311,9 +314,13 @@ namespace Perifericious
             micNote.Visibility = micMuted ? Visibility.Visible : Visibility.Collapsed;
             // muted: louder is beside the point; no On this PC card (not a headset): nothing to point at
             if (micMuted || pc == null || !SidetoneAtMax()) { louder.Visibility = Visibility.Collapsed; return; }
-            bool on = pc.ListenOn;
-            louderText.Text = on ? PcAudioCard.ListenName + " is on, adding extra loudness." : "That's the headset's maximum. Want it louder?";
-            louderLink.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+            // already louder: say which one instead of linking (boost first, it is the one the link points at). A boost that
+            // is switched on but paused or waiting adds nothing: keep the link, it leads to the reason under the switch
+            string on = pc.BoostRunning ? PcAudioCard.BoostName : pc.ListenOn ? PcAudioCard.ListenName : null;
+            if (on != null) louderText.Text = on + " is on, adding extra loudness.";
+            else if (pc.BoostOn) louderText.Text = PcAudioCard.BoostName + " is switched on but not running right now.";
+            else louderText.Text = "That's the headset's maximum. Want it louder?";
+            louderLink.Visibility = on != null ? Visibility.Collapsed : Visibility.Visible;
             louder.Visibility = Visibility.Visible;
         }
 
@@ -1647,24 +1654,40 @@ namespace Perifericious
     }
 
     // ======================================================================== on this PC (Windows audio for this headset)
-    /// <summary>Host-side settings for any headset that is also a Windows audio device: "Hear mic through Windows" (Windows
-    /// "Listen to this device", MicMonitor.cs) with the microphone level / boost, and a link to the Equalizer page for the
-    /// headset's output. The Windows endpoints are found by name (IHostEq's pack name first, then the model name); rows
-    /// without a matching endpoint are hidden. Reads go through Windows Core Audio off the UI thread, at most every 5 s;
-    /// nothing is read or written for demo devices.</summary>
+    /// <summary>Host-side settings for any headset that is also a Windows audio device: "Sidetone boost" (Perifericious plays
+    /// the mic into the headset with extra gain, SidetoneBoost.cs), "Hear mic through Windows" (Windows "Listen to this
+    /// device", MicMonitor.cs) with the microphone level / boost, and a link to the Equalizer page for the headset's output.
+    /// The Windows endpoints are found by name (IHostEq's pack name first, then the model name); rows without a matching
+    /// endpoint are hidden. Reads go through Windows Core Audio off the UI thread, at most every 5 s; nothing is read or
+    /// written for demo devices, and their microphone is never opened.</summary>
     sealed class PcAudioCard : UiCard
     {
         readonly string[] hints;   // names the headset's Windows endpoints may contain, best first
         string audio;              // the hint that matched (Equalizer link); the first hint until one matches
         readonly CheckBox listen;
-        readonly TextBlock listenState, micVal, boostVal, note, eqText;
-        readonly Slider mic, boost;
-        readonly SliderCommit micCommit, boostCommit;
-        readonly Grid micRow, boostRow;
+        readonly TextBlock listenState, micVal, micBoostVal, note, eqText;
+        readonly Slider mic, micBoost;
+        readonly SliderCommit micCommit, micBoostCommit;
+        readonly Grid micRow, micBoostRow;
         MicMonitor mon;
         MicMonitorState state;
         DateTime lastRead = DateTime.MinValue;
         bool reading, silent;
+
+        // Sidetone boost. On/off and level are kept per headset model in settings.txt (boost.<slug>.on / .gain); "on" means
+        // wanted: it starts whenever the headset's endpoints are there and waits for them otherwise.
+        readonly CheckBox boostSw;
+        readonly TextBlock boostState, boostNote, boostLevel;
+        readonly Slider boostGain;
+        readonly Grid boostOnRow, boostGainRow;
+        readonly Border boostBox;
+        readonly string boostKey;
+        bool boostWanted, boostStarting, readOnce;
+        bool closed;                   // Close() ran: a read still in flight must not start a boost no card owns
+        SidetoneBoost engine;          // the running (or starting) boost; null while off or waiting
+        string boostWhy;               // why the last run stopped or failed (shown while it waits to start again)
+        DateTime boostStoppedAt = DateTime.MinValue;
+        DispatcherTimer boostRetry;    // one-shot: re-reads Windows while the boost is wanted but not running
 
         sealed class Snap { public MicMonitor Mon; public MicMonitorState State; public string Error; public ApoStatus Eq; public string Name; }
 
@@ -1680,7 +1703,44 @@ namespace Perifericious
             }
             hints = h.Where(x => x.Trim().Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             audio = hints.Length > 0 ? hints[0] : EqualizerApo.DeviceName;
-            Panel.Children.Add(K.CardHeader("On this PC", "Windows audio settings for this headset. Windows keeps them after Perifericious closes.", null));
+            Panel.Children.Add(K.CardHeader("On this PC", "This headset's microphone and output in Windows.", null));
+
+            // ---- Sidetone boost: first, it is the better way to hear yourself louder (extra gain, short delay, calls unchanged)
+            boostKey = "boost." + UiSettings.Slug(d.Model != null ? d.Model.Vendor + " " + d.Model.Name : "headset");
+            boostSw = K.Switch();
+            System.Windows.Automation.AutomationProperties.SetName(boostSw, BoostName);
+            boostSw.ToolTip = BoostName + ": Perifericious plays your microphone into this headset with extra gain. Calls are unchanged: "
+                + "others hear you as before. Works while Perifericious is open (minimised is fine) and stops when you close it. "
+                + "While it runs, Windows shows the microphone-in-use icon.";
+            boostState = K.T("", K.FsBody, "TextDim"); boostState.VerticalAlignment = VerticalAlignment.Center; boostState.Margin = new Thickness(K.S3, 0, 0, 0);
+            var bs = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32 };
+            bs.Children.Add(boostSw); bs.Children.Add(boostState);
+            boostNote = K.Status("");   // both features on (you hear yourself twice), or why the boost is not running
+            var bcol = new StackPanel(); bcol.Children.Add(bs); bcol.Children.Add(boostNote);
+            boostSw.Checked += (o, e) => { if (!silent) SetBoost(true); };
+            boostSw.Unchecked += (o, e) => { if (!silent) SetBoost(false); };
+            boostOnRow = K.Row(BoostName, "Louder, only you hear it", bcol);
+            // outlined by Reveal() like listenBox below (same frame, same alignment)
+            boostBox = new Border { Child = boostOnRow, CornerRadius = new CornerRadius(K.RInput), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
+                Margin = new Thickness(-K.S3, -3, -K.S3, -3), Padding = new Thickness(K.S3 - 2, 1, K.S3 - 2, 1) };
+            Panel.Children.Add(boostBox);
+
+            boostGain = new Slider { Minimum = SidetoneDsp.MinGainDb, Maximum = SidetoneDsp.MaxGainDb, SmallChange = 1, LargeChange = 3, IsSnapToTickEnabled = true, TickFrequency = 1, VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(boostGain, "Sidetone boost level in decibels");
+            boostLevel = K.ValueText(K.ValueCol);
+            // live: the audio thread picks the new gain up at once (smoothed there); the setting is saved on release
+            boostGain.ValueChanged += (o, e) =>
+            {
+                boostLevel.Text = "+" + Math.Round(boostGain.Value).ToString(CultureInfo.InvariantCulture) + " dB";
+                var b = engine;
+                if (b != null) b.GainDb = boostGain.Value;
+            };
+            var gainCommit = new SliderCommit(boostGain, v => { if (!Dev.IsDemo) UiSettings.Set(boostKey + ".gain", Math.Round(v).ToString(CultureInfo.InvariantCulture)); });
+            boostGainRow = K.Row("Boost level", "Sidetone boost gain", K.SliderRow(boostGain, boostLevel));
+            Panel.Children.Add(boostGainRow);
+            boostWanted = !d.IsDemo ? UiSettings.Get(boostKey + ".on", "0") == "1" : AppOptions.DemoBoost;
+            gainCommit.Set(SidetoneDsp.ClampGainDb(d.IsDemo ? DefaultBoostDb : UiSettings.GetInt(boostKey + ".gain", DefaultBoostDb)));
+            boostLevel.Text = "+" + Math.Round(boostGain.Value).ToString(CultureInfo.InvariantCulture) + " dB";
 
             listen = K.Switch();
             System.Windows.Automation.AutomationProperties.SetName(listen, ListenName);
@@ -1705,14 +1765,14 @@ namespace Perifericious
             micRow = K.Row("Mic level", "Also used for calls", K.SliderRow(mic, micVal));
             Panel.Children.Add(micRow);
 
-            boost = new Slider { Minimum = 0, Maximum = 30, SmallChange = 10, LargeChange = 10, IsSnapToTickEnabled = true, TickFrequency = 10, VerticalAlignment = VerticalAlignment.Center };
-            System.Windows.Automation.AutomationProperties.SetName(boost, "Microphone boost in decibels");
-            boostVal = K.ValueText(K.ValueCol);
-            boost.ValueChanged += (o, e) => boostVal.Text = "+" + boost.Value.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
-            boostCommit = new SliderCommit(boost, v => Act("set the microphone boost", m => m.SetBoostDb(v)));
-            boostRow = K.Row("Mic boost", "Driver gain", K.SliderRow(boost, boostVal));
-            boostRow.Visibility = Visibility.Collapsed;
-            Panel.Children.Add(boostRow);
+            micBoost = new Slider { Minimum = 0, Maximum = 30, SmallChange = 10, LargeChange = 10, IsSnapToTickEnabled = true, TickFrequency = 10, VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(micBoost, "Microphone boost in decibels");
+            micBoostVal = K.ValueText(K.ValueCol);
+            micBoost.ValueChanged += (o, e) => micBoostVal.Text = "+" + micBoost.Value.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
+            micBoostCommit = new SliderCommit(micBoost, v => Act("set the microphone boost", m => m.SetBoostDb(v)));
+            micBoostRow = K.Row("Mic boost", "Driver gain, calls too", K.SliderRow(micBoost, micBoostVal));
+            micBoostRow.Visibility = Visibility.Collapsed;
+            Panel.Children.Add(micBoostRow);
 
             // the note says why the rows above are unavailable (demo, no Windows endpoint): Reveal() outlines it then, like listenBox
             note = K.T("", K.FsSmall, "TextFaint");
@@ -1723,7 +1783,7 @@ namespace Perifericious
 
             Panel.Children.Add(K.Divider());
             var eqBtn = K.IconBtn(G.Eq, "Open Equalizer", null, (o, e) => UiMainWindow.OpenFeature("equalizer", audio));
-            eqBtn.ToolTip = "EQ and Boost for this headset's output, on the Equalizer page";
+            eqBtn.ToolTip = "EQ and volume boost for this headset's output, on the Equalizer page";
             eqText = K.T("", K.FsSmall, "TextDim"); eqText.Margin = new Thickness(0, K.S2, 0, 0);
             var er = new StackPanel();
             eqBtn.HorizontalAlignment = HorizontalAlignment.Left;
@@ -1735,11 +1795,16 @@ namespace Perifericious
             {
                 listenState.Text = "Off";
                 micRow.Visibility = Visibility.Collapsed;
-                note.Text = "Demo device: Windows audio settings are not read or changed.";
+                note.Text = "Demo device: the microphone is not opened, and Windows audio settings are not read or changed.";
                 eqText.Text = "Equalizer APO applies the EQ to the headset's Windows output.";
             }
             else note.Text = "Reading Windows audio settings...";
+            ShowBoost();
         }
+
+        /// <summary>One name for the in-app boost everywhere (card, sidetone hint, docs).</summary>
+        public const string BoostName = "Sidetone boost";
+        const int DefaultBoostDb = 6;
 
         /// <summary>One name for the Windows "Listen to this device" feature everywhere (card, tooltip, About page).</summary>
         public const string ListenName = "Hear mic through Windows";
@@ -1753,30 +1818,37 @@ namespace Perifericious
         /// <summary>Hear mic through Windows is on and plays into this headset (false while unknown or for demo devices).</summary>
         public bool ListenOn { get { return state != null && state.Listening && state.TargetIsHeadset; } }
 
-        /// <summary>UI thread ("Want it louder?" link): scrolls this card into view and outlines the Hear mic through Windows row
-        /// for 1.5 s (2 px Accent border, no fill, so it never looks switched on; one timer, no animation), then moves keyboard
+        /// <summary>Sidetone boost is switched on (running, starting, or waiting for the headset to come back).</summary>
+        public bool BoostOn { get { return boostWanted; } }
+
+        /// <summary>Sidetone boost is switched on and its engine is running or starting (demo: switched on). False while it
+        /// is paused or waiting for the headset: it adds no loudness then.</summary>
+        public bool BoostRunning { get { return boostWanted && (Dev.IsDemo || engine != null); } }
+
+        /// <summary>UI thread ("Want it louder?" link): scrolls this card into view and outlines the Sidetone boost row for
+        /// 1.5 s (2 px Accent border, no fill, so it never looks switched on; one timer, no animation), then moves keyboard
         /// focus to its switch. When the switch can't be used (demo device, no Windows endpoint) it outlines the note that says
         /// why instead and leaves focus where it is. Changes nothing.</summary>
         public void Reveal()
         {
             Page.ScrollIntoView(Root);
-            bool usable = listen.IsEnabled;
-            listenBox.BorderBrush = noteBox.BorderBrush = Brushes.Transparent;
-            (usable ? listenBox : noteBox).SetResourceReference(Border.BorderBrushProperty, "Accent");
+            bool usable = boostSw.IsEnabled && boostOnRow.IsVisible;
+            boostBox.BorderBrush = listenBox.BorderBrush = noteBox.BorderBrush = Brushes.Transparent;
+            (usable ? boostBox : noteBox).SetResourceReference(Border.BorderBrushProperty, "Accent");
             if (flash == null)
             {
                 flash = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-                flash.Tick += (o, e) => { flash.Stop(); listenBox.BorderBrush = noteBox.BorderBrush = Brushes.Transparent; };
+                flash.Tick += (o, e) => { flash.Stop(); boostBox.BorderBrush = listenBox.BorderBrush = noteBox.BorderBrush = Brushes.Transparent; };
             }
             flash.Stop(); flash.Start();
-            if (usable) listen.Focus();
+            if (usable) boostSw.Focus();
         }
 
         void Enable(bool on)
         {
             listen.IsEnabled = on;
-            micRow.IsEnabled = boostRow.IsEnabled = on && state != null && state.MicLevel != null;
-            micRow.Opacity = boostRow.Opacity = micRow.IsEnabled ? 1 : 0.6;
+            micRow.IsEnabled = micBoostRow.IsEnabled = on && state != null && state.MicLevel != null;
+            micRow.Opacity = micBoostRow.Opacity = micRow.IsEnabled ? 1 : 0.6;
         }
 
         // the device worker does not need to read anything for this card: Render() is the cue to refresh (throttled)
@@ -1812,7 +1884,8 @@ namespace Perifericious
             }).ContinueWith(t =>
             {
                 reading = false; lastRead = DateTime.UtcNow;
-                if (t.IsFaulted) return;
+                if (closed) return;   // the page was dropped while Windows was read
+                if (t.IsFaulted) { ArmBoostRetry(); return; }
                 if (t.Result.Name != null) audio = t.Result.Name;
                 Show(t.Result);
             }, TaskScheduler.FromCurrentSynchronizationContext());
@@ -1820,7 +1893,7 @@ namespace Perifericious
 
         void Show(Snap s)
         {
-            mon = s.Mon; state = s.State;
+            mon = s.Mon; state = s.State; readOnce = true;
             silent = true;
             try
             {
@@ -1829,7 +1902,7 @@ namespace Perifericious
                     // no matching Windows endpoint right now: hide the rows that need one, say why once
                     listen.IsChecked = false;
                     listenState.Text = "Not available";
-                    micRow.Visibility = boostRow.Visibility = Visibility.Collapsed;
+                    micRow.Visibility = micBoostRow.Visibility = Visibility.Collapsed;
                     note.Text = s.Error ?? "Windows has no microphone and output for this headset right now. Turn the headset on to change these.";
                     Enable(false);
                 }
@@ -1841,16 +1914,16 @@ namespace Perifericious
                     if (state.MicLevel != null && !double.IsNaN(state.MicLevel.Percent)) { micCommit.Set(state.MicLevel.Percent); micVal.Text = Math.Round(state.MicLevel.Percent) + "%"; }
                     if (state.Boost != null)
                     {
-                        boost.Minimum = state.Boost.MinDb; boost.Maximum = Math.Max(state.Boost.MinDb + 1, state.Boost.MaxDb);
-                        boost.TickFrequency = boost.SmallChange = boost.LargeChange = state.Boost.StepDb > 0 ? state.Boost.StepDb : 1;
-                        boostCommit.Set(state.Boost.Db);
-                        boostVal.Text = "+" + state.Boost.Db.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
-                        boostRow.Visibility = Visibility.Visible;
+                        micBoost.Minimum = state.Boost.MinDb; micBoost.Maximum = Math.Max(state.Boost.MinDb + 1, state.Boost.MaxDb);
+                        micBoost.TickFrequency = micBoost.SmallChange = micBoost.LargeChange = state.Boost.StepDb > 0 ? state.Boost.StepDb : 1;
+                        micBoostCommit.Set(state.Boost.Db);
+                        micBoostVal.Text = "+" + state.Boost.Db.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
+                        micBoostRow.Visibility = Visibility.Visible;
                     }
-                    else boostRow.Visibility = Visibility.Collapsed;
+                    else micBoostRow.Visibility = Visibility.Collapsed;
                     string n = state.ListeningElsewhere
                         ? "Windows is playing this microphone to another device (\"Listen to this device\"). Switching " + ListenName + " on moves it to the headset."
-                        : "Keeps running after Perifericious closes, until you switch it off here. With the headset sidetone on too, you hear your voice twice.";
+                        : ListenName + " keeps running after Perifericious closes, until you switch it off here. With it and the headset sidetone both on, you hear your voice twice.";
                     if (state.MicMuted) n = "The microphone is muted in Windows. " + n;
                     note.Text = n;
                     Enable(true);
@@ -1858,6 +1931,12 @@ namespace Perifericious
                 eqText.Text = s.Eq == ApoStatus.Ready ? "Equalizer APO is ready for this headset." : EqualizerApo.Describe(s.Eq, audio);
             }
             finally { silent = false; }
+            SyncBoost();
+            RaiseChanged();
+        }
+
+        void RaiseChanged()
+        {
             var h = Changed;
             if (h != null) h();
         }
@@ -1879,5 +1958,195 @@ namespace Perifericious
                 Refresh();
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
+
+        // ---------------------------------------------------------------- Sidetone boost
+        // The engine (SidetoneBoost.cs) runs its own audio thread; this card only starts, stops and shows it. A restart after
+        // the headset comes back rides on the card's refresh (Render -> Refresh -> Show -> SyncBoost). The page stops calling
+        // Render while the window is minimised, so a boost that is wanted but not running also gets a one-shot 5 s timer
+        // (boostRetry) that re-reads Windows; it is armed only in that state, so a running boost costs no timer.
+
+        /// <summary>The switch was flipped by the user.</summary>
+        void SetBoost(bool on)
+        {
+            boostWanted = on;
+            if (Dev.IsDemo) { ShowBoost(); RaiseChanged(); return; }   // --demo-boost: in memory only, nothing opens
+            UiSettings.Set(boostKey + ".on", on ? "1" : "0");
+            boostWhy = null;
+            if (on) StartBoost(true);
+            else StopBoost(false);
+            ShowBoost();
+            RaiseChanged();
+        }
+
+        /// <summary>After each Windows read: start the boost when it is wanted and the headset is there, restart it when the
+        /// headset's endpoints changed. A run that just failed gets 5 s before the next try, so a dying stream can't loop.</summary>
+        void SyncBoost()
+        {
+            if (closed) return;
+            if (Dev.IsDemo) { ShowBoost(); return; }
+            if (engine != null && !boostStarting && mon != null && !SamePair(engine.Endpoints, mon.Endpoints)) StopBoost(false);
+            if (boostWanted && engine == null && mon != null && (DateTime.UtcNow - boostStoppedAt).TotalSeconds >= 5) StartBoost(false);
+            ArmBoostRetry();
+            ShowBoost();
+        }
+
+        /// <summary>Wanted but not running (paused, in its 5 s backoff, or waiting for the headset): read Windows again in
+        /// 5 s, minimised or not. Re-armed by the SyncBoost that read runs, until the boost runs or is switched off.</summary>
+        void ArmBoostRetry()
+        {
+            if (closed || Dev.IsDemo || !boostWanted || engine != null) return;
+            if (boostRetry == null)
+            {
+                boostRetry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                boostRetry.Tick += (o, e) =>
+                {
+                    boostRetry.Stop();
+                    if (closed || !boostWanted || engine != null) return;
+                    lastRead = DateTime.MinValue;
+                    if (!reading) Refresh();   // a read in flight ends in SyncBoost too, which re-arms
+                };
+            }
+            if (!boostRetry.IsEnabled) boostRetry.Start();
+        }
+
+        static bool SamePair(HeadsetEndpoints a, HeadsetEndpoints b)
+        {
+            return string.Equals(a.CaptureId, b.CaptureId, StringComparison.OrdinalIgnoreCase) && string.Equals(a.RenderId, b.RenderId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Start() waits up to 2 s for the streams, so it runs off the UI thread. A failure the user caused (the
+        /// switch) shows in the error bar and turns the switch back off; an automatic start fails quietly and says why under
+        /// the switch, then tries again on a later refresh.</summary>
+        void StartBoost(bool user)
+        {
+            if (closed || engine != null || Dev.IsDemo) return;
+            var m = mon;
+            if (m == null)
+            {
+                if (user) BoostFailed("The headset's microphone or output is not connected.", true);
+                return;
+            }
+            var b = SidetoneBoost.For(m.Endpoints);
+            b.GainDb = boostGain.Value;
+            var ui = Root.Dispatcher;
+            // raised on the audio thread when the stream dies: BeginInvoke, never Invoke (Stop() may be waiting for that thread)
+            b.Stopped += why => ui.BeginInvoke(new Action(() => OnBoostStopped(b, why)));
+            engine = b; boostStarting = true;
+            Task.Run(() => b.Start()).ContinueWith(t =>
+            {
+                if (engine != b || closed)
+                {
+                    // switched off or closed while it was starting (Close() also clears engine): make sure this run ends too
+                    if (!t.IsFaulted) Task.Run(() => b.Stop());
+                    return;
+                }
+                boostStarting = false;
+                if (t.IsFaulted) { engine = null; BoostFailed(K.Friendly(t.Exception), user); return; }
+                boostWhy = null;
+                ShowBoost();
+                RaiseChanged();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        void BoostFailed(string why, bool user)
+        {
+            boostStoppedAt = DateTime.UtcNow;
+            if (user)
+            {
+                Page.ShowError("Couldn't turn " + BoostName + " on: " + why);
+                boostWanted = false;
+                UiSettings.Set(boostKey + ".on", "0");
+                boostWhy = null;
+            }
+            else boostWhy = why;
+            ArmBoostRetry();
+            ShowBoost();
+            RaiseChanged();
+        }
+
+        /// <summary>UI thread. why == null: Stop() was called (nothing to do, the card already let go of it).</summary>
+        void OnBoostStopped(SidetoneBoost b, string why)
+        {
+            if (closed || engine != b) return;
+            engine = null; boostStarting = false;
+            boostWhy = why ?? "Sidetone boost stopped.";
+            boostStoppedAt = DateTime.UtcNow;
+            // read the endpoints again now: unplugged shows "Waiting for headset". The restart waits out the 5 s backoff
+            // and comes with the retry timer (or an earlier page refresh)
+            lastRead = DateTime.MinValue;
+            if (!reading) Refresh();
+            ArmBoostRetry();
+            ShowBoost();
+            RaiseChanged();
+        }
+
+        /// <summary>wait = true on close: the audio thread gets its 200 ms to release the devices before the process ends.
+        /// A user switching it off doesn't wait on the UI thread.</summary>
+        void StopBoost(bool wait)
+        {
+            var b = engine;
+            engine = null; boostStarting = false;
+            if (b == null) return;
+            if (wait) { try { b.Stop(); } catch { } }
+            else Task.Run(() => { try { b.Stop(); } catch { } });
+        }
+
+        /// <summary>The page is dropped (device gone, stale handle re-opened) or the window closes. After this nothing may
+        /// start a boost again: reads, starts and Stopped callbacks still in flight check <c>closed</c>. boostWanted is
+        /// cleared in memory only; the saved setting stays, so the next page for this headset starts it again.</summary>
+        public override void Close()
+        {
+            closed = true;
+            boostWanted = false;
+            if (boostRetry != null) boostRetry.Stop();
+            StopBoost(true);
+            if (flash != null) flash.Stop();
+        }
+
+        /// <summary>Latency estimate for the state line. Before the first output pass the engine has no measured value yet:
+        /// use its targets then (stream latencies + one capture period in the ring + two output periods queued).</summary>
+        static double LatencyMs(SidetoneBoostStats s)
+        {
+            if (s.LatencyMs > 0) return s.LatencyMs;
+            return s.CaptureLatencyMs + s.PeriodMs + 2 * s.RenderPeriodMs + s.RenderLatencyMs;
+        }
+
+        /// <summary>Puts the boost's state into its two rows (switch, state words, note, level).</summary>
+        void ShowBoost()
+        {
+            bool demo = Dev.IsDemo;
+            bool usable = demo ? AppOptions.DemoBoost : (mon != null || boostWanted);
+            // real headsets: the rows appear once Windows has the headset (or the boost waits for it); demo: shown, and
+            // disabled unless --demo-boost, with the card's note saying why
+            boostOnRow.Visibility = boostGainRow.Visibility = demo || usable ? Visibility.Visible : Visibility.Collapsed;
+            boostSw.IsEnabled = usable;
+            boostGainRow.IsEnabled = usable;
+            boostGainRow.Opacity = usable ? 1 : 0.6;
+            silent = true;
+            try { boostSw.IsChecked = boostWanted; }
+            finally { silent = false; }
+
+            string text, tip = null, line = null, lineTip = null;
+            if (!boostWanted) text = "Off";
+            else if (demo) text = "On, ~" + DemoLatencyMs + " ms";
+            else if ((engine != null && boostStarting) || !readOnce) text = "Starting...";
+            else if (engine != null)
+            {
+                var st = engine.Stats;
+                double ms = LatencyMs(st);
+                text = ms > 0 ? "On, ~" + Math.Round(ms).ToString(CultureInfo.InvariantCulture) + " ms" : "On";
+                tip = "Delay from your mic to your ears, estimated";
+            }
+            else if (mon == null) { text = "Waiting for headset"; tip = "Starts again by itself when Windows has the headset's microphone and output."; }
+            else { text = "Paused"; line = boostWhy; lineTip = "Perifericious tries again by itself."; }
+            boostState.Text = text;
+            boostState.ToolTip = tip;
+            // both on: two delayed copies of your voice on top of the headset's own sidetone sound doubled
+            if (line == null && boostWanted && ListenOn)
+                line = "With " + ListenName + " on too, you hear yourself twice. Use one of them.";
+            K.SetStatus(boostNote, line, lineTip);
+        }
+
+        const int DemoLatencyMs = 23;   // --demo-boost: a plausible figure for screenshots, nothing is measured
     }
 }

@@ -42,6 +42,7 @@
 | `--eq-demo` | Testing: the Equalizer page behaves as if Equalizer APO were installed and enabled (Bass Boost plus one parametric filter, Boost +3 dB). Nothing is written; the header says "Demo: nothing is written". |
 | `--demo-sidetone <0-100>` | Testing: demo headsets start with sidetone at this level (default 40; 0 = off). |
 | `--demo-mic-muted` | Testing: demo headsets that report their mic report it muted (boom up). |
+| `--demo-boost` | Testing: demo headsets show **Sidetone boost** switched on, with a made-up latency ("On, ~23 ms"). The switch and level work in memory; no audio device is opened. |
 | `--fake-vendor-app <name>` | Testing: that vendor app counts as running, so the "... is running" notice shows without the real app. `<name>` is a process or app name from the table in `src/VendorApps.cs`, e.g. `iCUE` or `lghub`. Repeatable. |
 
 ## Navigation
@@ -92,7 +93,7 @@ A page that is not a device page is one class deriving from `UiFeature`, usually
 | `equalizer` | **Equalizer.** See below. |
 | `updates` | Vendor update check (see Updates page). |
 | `supported` | Supported devices view. |
-| `about` | Version and licence, what runs when, where your files are, shortcuts and credits. "What runs when" says there is no background process, and that Hear mic through Windows (a Windows feature) and Equalizer APO (separate free software) keep working after close. |
+| `about` | Version and licence, what runs when, where your files are, shortcuts and credits. "What runs when" says there is no background process, that Sidetone boost runs only while the app is open, and that Hear mic through Windows (a Windows feature) and Equalizer APO (separate free software) keep working after close. |
 
 ### Mixer page
 
@@ -178,13 +179,14 @@ There is one card per capability, in this order:
 
 **Sidetone hints (Audio card).** Two quiet lines under the sidetone control, hidden until they apply:
 - the headset reports its mic muted (`IMicState`, boom up): "Mic is muted (boom up), so you won't hear yourself." It follows each status read, like the hero's Microphone fact;
-- sidetone is at its top level (slider at 100 %, read or dragged, or the highest chip) and the mic is live: "That's the headset's maximum. Want it louder?" with a link, **Hear mic through Windows**. The link scrolls to the On this PC card, outlines that row for 1.5 s (2 px `Accent` border, no fill) and moves keyboard focus to its switch. It never switches it on. When it is already on, the line says "Hear mic through Windows is on, adding extra loudness." instead. Where the switch can't be used (no Windows endpoint, demo device) the link still goes there and outlines the card's note that says why. The mic line says "(boom up)" only for Corsair headsets; others get "Mic is muted, so you won't hear yourself." While the slider thumb is dragged, the louder hint waits for the release, so the page does not jump.
+- sidetone is at its top level (slider at 100 %, read or dragged, or the highest chip) and the mic is live: "That's the headset's maximum. Want it louder?" with a link, **Sidetone boost**. The link scrolls to the On this PC card, outlines the Sidetone boost row for 1.5 s (2 px `Accent` border, no fill) and moves keyboard focus to its switch. It never switches it on. When Sidetone boost is running, the line says "Sidetone boost is on, adding extra loudness." instead (or "Hear mic through Windows is on, ..." when only that one is on). When it is switched on but paused or waiting for the headset, it says "Sidetone boost is switched on but not running right now." and keeps the link. Where the switch can't be used (no Windows endpoint, demo device) the link still goes there and outlines the card's note that says why. The mic line says "(boom up)" only for Corsair headsets; others get "Mic is muted, so you won't hear yourself." While the slider thumb is dragged, the louder hint waits for the release, so the page does not jump.
 
 **On this PC card.**
-- **Hear mic through Windows** is Windows "Listen to this device" on the headset's mic, played into the same headset (`MicMonitor`).
-- **Mic level** is also what others hear in calls. **Mic boost** appears when the driver has one.
+- **Sidetone boost** comes first: Perifericious plays the headset's mic into the same headset with extra gain (`SidetoneBoost`), only while the app is open. A switch with its state ("On, ~25 ms", "Waiting for headset", ...) and a **Boost level** slider ("Sidetone boost gain", 0 to +18 dB, default +6, applied live). On/off and level are saved per headset model, and it starts again by itself when the headset comes back, minimised too. Details: `docs\Sidetone.md`.
+- **Hear mic through Windows** is Windows "Listen to this device" on the headset's mic, played into the same headset (`MicMonitor`). With both on, a line under the boost says you hear yourself twice.
+- **Mic level** is also what others hear in calls. **Mic boost** ("Driver gain, calls too") appears when the driver has one.
 - The card says that Listen stays on after Perifericious closes, and says so when Windows already listens to the mic on another device.
-- It is read off the UI thread at most every 5 s. Nothing is read or written for demo devices.
+- It is read off the UI thread at most every 5 s. Nothing is read or written for demo devices, and their mic is never opened.
 - **Open equalizer** opens the Equalizer page with the headset's output picked.
 
 **Lighting card.**
@@ -233,7 +235,8 @@ This view is SYSTEM > Supported devices; the welcome page links to it too. The c
   - the UI thread;
   - one worker per open device;
   - short thread-pool tasks: catalog, scans, EQ file I/O, the update check;
-  - the Mixer's worker, only while the Mixer page is on screen.
+  - the Mixer's worker, only while the Mixer page is on screen;
+  - the Sidetone boost audio thread (MMCSS "Pro Audio"), only while the boost is on. It stops when the device page goes away or the window closes.
 - **Refresh:**
   - A page re-reads when it becomes visible if its last read is older than 5 s.
   - All pages re-read every 60 s, so the nav rail is never stale.
@@ -280,6 +283,7 @@ runs once. It never overwrites or deletes anything; the old folder stays for goi
 | `eq.curve.<guid-slug>` | The curve kept for an output while its EQ is off: `boost|10 gains|filters|label`. |
 | `light.<vendor-model-slug>.<zone-slug>`, `light.<slug>.brightness` | Last lighting colours per model. The earlier `headset.*` keys are still read as a fallback for headsets. |
 | `keyboard.color`, `fx.<slug>.color` | Last effect colour. |
+| `boost.<vendor-model-slug>.on`, `boost.<slug>.gain` | Sidetone boost switched on (`1`/`0`) and its level in whole dB, per headset model. |
 
 Other files:
 

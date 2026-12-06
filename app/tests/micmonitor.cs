@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Perifericious;
 
-// Sidetone boost (src\Audio\MicMonitor.cs).
+// "Hear mic through Windows" (src\Audio\MicMonitor.cs, Windows "Listen to this device").
 //   build.ps1 -Test micmonitor -Src Audio\MicMonitor.cs
 //   test-micmonitor.exe                 read-only: endpoints, pairs, listen state, mic level, boost parts
 //   test-micmonitor.exe --live <name>   records everything, enables listen BRIEFLY on that headset at a mic level no

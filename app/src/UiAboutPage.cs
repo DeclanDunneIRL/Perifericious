@@ -132,8 +132,9 @@ namespace Perifericious
         {
             var a = new StackPanel();
             a.Children.Add(K.CardHeader("What runs, and when", "A replacement for vendor apps such as iCUE, G HUB and Lenovo Vantage, without the background baggage.", null));
-            a.Children.Add(K.Row("While it is open", null, Text("Reads your devices. The Mixer reads sound levels only while its page is on screen.")));
-            a.Children.Add(K.Row("When you close it", null, Text("Everything stops. No tray icon, no service, no start-up entry.")));
+            a.Children.Add(K.Row("While it is open", null, Text("Reads your devices. The Mixer reads sound levels only while its page is on screen. " +
+                                                                 PcAudioCard.BoostName + ", when you switch it on, plays your mic into the headset.")));
+            a.Children.Add(K.Row("When you close it", null, Text("Everything stops, " + PcAudioCard.BoostName + " too. No tray icon, no service, no start-up entry.")));
             a.Children.Add(K.Row("Still on after closing", null, Text(PcAudioCard.ListenName + " (part of Windows) and Equalizer APO (separate free software) keep working " +
                                                                  "until you turn them off on the Headset and Equalizer pages.")));
             a.Children.Add(K.Row("Internet", null, Text("Only the Updates page goes online, when you open it, to read the vendors' public update feeds. Links and downloads open in your browser.")));
