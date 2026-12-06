@@ -6,7 +6,7 @@ A tiny, open replacement for vendor peripheral apps (iCUE, G HUB, Lenovo Vantage
 - **Nothing in the background.** No service, no tray icon, no start-up entry, no account, no telemetry. Close the window and Perifericious is gone.
 - **Plug-in shaped.** Device drivers, device models and pages are plug-ins. Most new devices are one small JSON file.
 
-Current version: **0.3.0** (unreleased, [changelog](CHANGELOG.md)). Free software under the [GNU GPL v3](LICENSE). Source: [github.com/DeclanDunneIRL/Perifericious-](https://github.com/DeclanDunneIRL/Perifericious-).
+Current version: **0.3.0** (unreleased, [changelog](CHANGELOG.md)). Free software under the [GNU GPL v3](LICENSE). Source: [github.com/DeclanDunneIRL/Perifericious](https://github.com/DeclanDunneIRL/Perifericious).
 
 **Formerly OpenPeriph.** Up to 0.2.0 this app was called OpenPeriph. Installing Perifericious replaces an OpenPeriph install and keeps your settings, presets, device files and equalizer settings (see [Install](#install)).
 

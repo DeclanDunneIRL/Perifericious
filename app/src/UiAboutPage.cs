@@ -19,7 +19,7 @@ namespace Perifericious
 
     sealed class UiAboutPage : UiPage
     {
-        internal const string RepoUrl = "https://github.com/DeclanDunneIRL/Perifericious-";
+        internal const string RepoUrl = "https://github.com/DeclanDunneIRL/Perifericious";
         const string ChangelogUrl = RepoUrl + "/blob/main/CHANGELOG.md";
         const string LicenseUrl = RepoUrl + "/blob/main/LICENSE";
         // Segoe Fluent glyphs this page needs that G does not have
