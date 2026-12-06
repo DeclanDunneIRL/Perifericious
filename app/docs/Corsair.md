@@ -128,8 +128,13 @@ Neither is part of any test run. `bragiread` goes through every Bragi headset fo
 | `tests\bragiset.cs` | `build.ps1 -Test bragiset -Src Devices.cs,DeviceException.cs,CorsairBragi.cs,CorsairVoid.cs` | `test-bragiset.exe <0-65535>` (VOID WIRELESS v2 only, it refuses other models): first switches to software mode like every app write (`EnterSoftwareMode`: 0x03 = 2 on the receiver, then the headset, unless 0x03 is already 2), then writes 0x46 = 0 (sidetone on, VOID polarity) and 0x47 = level, and reads both back. `test-bragiset.exe hwmode` writes 0x03 = 1 (headset, then receiver) to put the headset back under its own control; it has no model check and acts on the first Bragi headset found. Record the original values with `bragiread` first (`test-bragiread.exe 03 46 47`), restore the level with this tool and finish with `hwmode`. |
 
 `scan` on the VOID WIRELESS v2 (2026-12-06): properties 0x02 0x03 0x0D 0x0E 0x0F 0x10 0x11 0x12 0x13 0x3E 0x46 0x47 0x48 0x53
-0x92 0xA6 0xB6 0xCD 0xD0 answer. Not decoded yet: 0x48 = 0, 0x53 = 4021, 0x92 = 0, 0xB6 = 0, 0xCD = 0, 0xD0 = 1. None of them
-has ever been written.
+0x92 0xA6 0xB6 0xCD 0xD0 answer. Not decoded yet: 0x48 = 0, 0x53 = 4021, 0x92 = 0, 0xB6 = 0, 0xCD = 0, 0xD0 = 1.
+0x53 read 4007 later the same day with the battery lower (84 %), so it is probably battery voltage in mV.
+
+0x48 write test (2026-12-06, `test-bragiset.exe prop 48 1`, software mode): SET 0x48 = 1 answered status 0x05 (not
+supported, like ANC 0xD1) and the value stayed 0. So 0x48 is read-only and is not a hidden sidetone gain. The restore write
+also answered 0x05; the headset was put back in hardware mode and read back 03 = 1, 46 = 0, 47 = 1000, 48 = 0. The other
+undecoded properties have never been written.
 
 ## Driver refactor additions
 
