@@ -163,16 +163,23 @@ function Set-Eq([double[]] $gains, [string] $label) {
     if (-not $cfg) {
         throw "Equalizer APO is not installed. It is the open-source system EQ this tool drives (https://sourceforge.net/projects/equalizerapo/). Install it, tick the CORSAIR VOID headset in its Configurator, reboot, then run this again."
     }
+    $main = Join-Path $cfg 'config.txt'
+    # Once the Perifericious app manages the EQ ('Include: perifericious.txt'), writing the old file as well would run two
+    # curves for the same headset (their gains add up). The app owns the EQ from then on.
+    if ((Test-Path $main) -and (Select-String -Path $main -SimpleMatch 'Include: perifericious.txt' -Quiet)) {
+        throw "The Perifericious app manages the equalizer on this PC now. Change it on its Equalizer page (it has the same presets)."
+    }
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $preamp = -[math]::Max(0, ($gains | Measure-Object -Maximum).Maximum)   # headroom so boosts don't clip
     $pairs = for ($i = 0; $i -lt 10; $i++) { '{0} {1}' -f $Bands[$i], $gains[$i].ToString('0.##', $inv) }
+    # Kept on purpose: this is the OpenPeriph 0.1 file layout (openperiph.txt + 'Include: openperiph.txt'). The
+    # Perifericious app recognises it and copies it into its own layout on its next EQ change, so do not rename it here.
     @(
         "# Written by openperiph voidctl - preset: $label"
         "Device: CORSAIR VOID WIRELESS v2"
         "Preamp: $($preamp.ToString('0.##', $inv)) dB"
         "GraphicEQ: $($pairs -join '; ')"
     ) | Set-Content -Encoding utf8 (Join-Path $cfg 'openperiph.txt')
-    $main = Join-Path $cfg 'config.txt'
     if (-not (Test-Path $main) -or -not (Select-String -Path $main -SimpleMatch 'Include: openperiph.txt' -Quiet)) {
         Add-Content -Encoding utf8 $main "`r`nInclude: openperiph.txt"
     }

@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class HeadsetDevice : IDevice, ICapabilityProvider
     {

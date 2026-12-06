@@ -1,4 +1,4 @@
-// Bluetooth.cs - generic, READ-ONLY Bluetooth peripheral status for OpenPeriph (C# 5).
+// Bluetooth.cs - generic, READ-ONLY Bluetooth peripheral status for Perifericious (C# 5).
 // Lists every paired Bluetooth headset / mouse / keyboard with its connection state and the battery level Windows
 // already caches, using only the PnP property store (SetupAPI + CfgMgr32). It never opens a device, never sends a
 // report, never pairs/unpairs/connects/disconnects anything and never starts an inquiry.
@@ -24,7 +24,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>One physical paired Bluetooth device (all of its Windows device nodes merged by container ID).</summary>
     public sealed class BtPeripheral

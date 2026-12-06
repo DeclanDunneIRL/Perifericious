@@ -28,7 +28,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>How a model's colour packet is laid out.</summary>
     public enum BragiLighting

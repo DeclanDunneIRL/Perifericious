@@ -7,7 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using OpenPeriph;
+using Perifericious;
 
 static class UpdatesTest
 {
@@ -32,8 +32,8 @@ static class UpdatesTest
         Console.WriteLine("  iCUE log: " + string.Join(", ", log.Select(kv => kv.Key + "=" + kv.Value)));
 
         Console.WriteLine("== unit: checksum verify on a local temp file");
-        string tmp = Path.Combine(Path.GetTempPath(), "openperiph-verify-" + Guid.NewGuid().ToString("N") + ".bin");
-        var bytes = Encoding.ASCII.GetBytes("OpenPeriph checksum self-test");
+        string tmp = Path.Combine(Path.GetTempPath(), "perifericious-verify-" + Guid.NewGuid().ToString("N") + ".bin");
+        var bytes = Encoding.ASCII.GetBytes("Perifericious checksum self-test");
         File.WriteAllBytes(tmp, bytes);
         string s512, s256;
         using (var h = SHA512.Create()) s512 = Convert.ToBase64String(h.ComputeHash(bytes));

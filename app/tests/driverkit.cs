@@ -24,7 +24,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Windows.Media;
-using OpenPeriph;
+using Perifericious;
 
 static class DriverKit
 {
@@ -163,7 +163,7 @@ static class DriverKit
         Console.WriteLine("== Per-driver pack check: an unknown key in a local pack is rejected with a reason ==");
         var drivers = DriverCatalog.Drivers.Where(d => d is IUsesModelPacks && (only == null || d.Id == only)).ToList();
         if (drivers.Count == 0) { Console.WriteLine("  (this driver reads no model packs)"); return; }
-        string dir = Path.Combine(Path.GetTempPath(), "openperiph-driverkit-keys-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        string dir = Path.Combine(Path.GetTempPath(), "perifericious-driverkit-keys-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(dir);
         var probed = new List<IDeviceDriver>();
         try
@@ -426,7 +426,7 @@ static class DriverKit
         Check(r != null, "hc-hyperx: a forbidden VID:PID (Corsair receiver) is rejected -> " + r);
 
         // malformed / unknown-driver files in a temporary local folder
-        string dir = Path.Combine(Path.GetTempPath(), "openperiph-driverkit-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        string dir = Path.Combine(Path.GetTempPath(), "perifericious-driverkit-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(dir);
         try
         {

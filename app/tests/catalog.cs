@@ -4,14 +4,14 @@
 //   test-catalog.exe <file.md> [--include-local]                   writes the file (ASCII; UTF-8 with BOM if a model name is not
 //                                                                  ASCII). Writing a file is BUILT-IN ONLY by default, so the
 //                                                                  published docs\SUPPORTED.md never lists this PC's local packs.
-// Local packs (a "devices" folder next to the exe, %APPDATA%\OpenPeriph\devices) are marked "Untested (from local device
+// Local packs (a "devices" folder next to the exe, %APPDATA%\Perifericious\devices) are marked "Untested (from local device
 // file)"; skipped files are listed with the reason at the end, with the user folder shortened (no user name in the output).
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using OpenPeriph;
+using Perifericious;
 
 static class CatalogTool
 {
@@ -57,7 +57,7 @@ static class CatalogTool
         sb.AppendLine();
         sb.AppendLine("- **Verified** - tested on real hardware with a record / write / read back / restore check.");
         sb.AppendLine("- **Untested** - implemented from the cited open-source reference and checked with dry-run frame tests only.");
-        sb.AppendLine("- **Untested (from local device file)** - added by a user model pack next to the exe or in `%APPDATA%\\OpenPeriph\\devices`.");
+        sb.AppendLine("- **Untested (from local device file)** - added by a user model pack next to the exe or in `%APPDATA%\\Perifericious\\devices`.");
         sb.AppendLine();
         sb.AppendLine(string.Format("{0} drivers, {1} models ({2} verified on hardware).", drivers.Count, all.Count, all.Count(m => m.VerifiedOnHardware)));
         sb.AppendLine();

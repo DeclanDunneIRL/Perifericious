@@ -1,4 +1,4 @@
-// EqPresets.cs - EQ presets: built-in set, iCUE import, and user presets (%APPDATA%\OpenPeriph\eq\*.json: create, rename,
+// EqPresets.cs - EQ presets: built-in set, iCUE import, and user presets (%APPDATA%\Perifericious\eq\*.json: create, rename,
 // delete, export, import). Pure file I/O, no registry, no device access. Format and rules: docs\Eq.md.
 using System;
 using System.Collections.Generic;
@@ -8,7 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Xml;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class EqPreset
     {
@@ -39,6 +39,9 @@ namespace OpenPeriph
         public const string SourceBuiltIn = "Built-in", SourceIcue = "iCUE", SourceUser = "User";
         public const int MaxNameLength = 60;
         public const int FormatVersion = 1;
+        public const string FormatKey = "perifericious_eq_preset";
+        /// <summary>The same key as written by 0.1/0.2 (the app was called OpenPeriph). Read only.</summary>
+        public const string OldFormatKey = "openperiph_eq_preset";
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         //                                                    32   64  125  250  500   1k   2k   4k   8k  16k
@@ -56,10 +59,10 @@ namespace OpenPeriph
         /// <summary>The built-in presets (fresh copies, safe to change).</summary>
         public static List<EqPreset> BuiltIn { get { return builtIn.Select(p => p.Clone()).ToList(); } }
 
-        /// <summary>%APPDATA%\OpenPeriph\eq</summary>
+        /// <summary>%APPDATA%\Perifericious\eq</summary>
         public static string UserDir
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"OpenPeriph\eq"); }
+            get { return AppPaths.EqPresetDir; }
         }
 
         /// <summary>Everything for a preset picker: built-ins, then iCUE imports, then user presets (no duplicate names;
@@ -163,7 +166,7 @@ namespace OpenPeriph
             return true;
         }
 
-        /// <summary>Writes any preset (built-in, iCUE or user) as an OpenPeriph preset JSON file.</summary>
+        /// <summary>Writes any preset (built-in, iCUE or user) as an Perifericious preset JSON file.</summary>
         public static void Export(EqPreset preset, string path)
         {
             var p = Validate(preset);
@@ -254,12 +257,12 @@ namespace OpenPeriph
             return p;
         }
 
-        /// <summary>{"openperiph_eq_preset":1,"name":..,"bands_hz":[32..16000],"gains_db":[10],"parametric":[{"type":"PK","freq_hz":..,"gain_db":..,"q":..}]}</summary>
+        /// <summary>{"perifericious_eq_preset":1,"name":..,"bands_hz":[32..16000],"gains_db":[10],"parametric":[{"type":"PK","freq_hz":..,"gain_db":..,"q":..}]}</summary>
         public static string ToJson(EqPreset preset)
         {
             var p = Validate(preset);
             var t = new StringBuilder();
-            t.Append("{\r\n  \"openperiph_eq_preset\": ").Append(FormatVersion).Append(",\r\n");
+            t.Append("{\r\n  \"").Append(FormatKey).Append("\": ").Append(FormatVersion).Append(",\r\n");
             t.Append("  \"name\": ").Append(Q(p.Name)).Append(",\r\n");
             t.Append("  \"bands_hz\": [").Append(string.Join(", ", EqualizerApo.Bands.Select(b => b.ToString(Inv)))).Append("],\r\n");
             t.Append("  \"gains_db\": [").Append(string.Join(", ", p.Gains.Select(N))).Append("],\r\n");
@@ -295,8 +298,9 @@ namespace OpenPeriph
             try { root = Json.Parse(text); } catch (FormatException e) { throw new FormatException("not valid JSON (" + e.Message + ")"); }
             var o = root as Dictionary<string, object>;
             if (o == null) throw new FormatException("not a JSON object");
-            var ver = Json.Get(o, "openperiph_eq_preset");
-            if (!(ver is double)) throw new FormatException("missing \"openperiph_eq_preset\": 1");
+            // 0.1/0.2 (OpenPeriph) wrote "openperiph_eq_preset": still read; a save writes the new key.
+            var ver = Json.Get(o, FormatKey) ?? Json.Get(o, OldFormatKey);
+            if (!(ver is double)) throw new FormatException("missing \"" + FormatKey + "\": 1");
             if ((double)ver != FormatVersion) throw new FormatException("unsupported preset version " + Json.Str(ver));
             var name = Json.Get(o, "name") as string;
             if (name == null) throw new FormatException("missing \"name\"");

@@ -1,4 +1,4 @@
-# Adding devices to OpenPeriph
+# Adding devices to Perifericious
 
 There are two ways to add support:
 
@@ -22,7 +22,7 @@ These rules hold for every pack and every driver; the tests check the parts that
 - **Only the exact device.** A driver sends reports only to a collection it detected by its own VID:PID (or its documented
   collection-shape rule) and claimed in `Interfaces`. The `hc-*` drivers only accept their vendor's USB VID (below).
 - **Never** flash firmware, write onboard / profile memory, factory-reset, change pairing or enter a bootloader.
-- **Local packs need consent.** A device matched only through a local pack (next to the exe or in `%APPDATA%\OpenPeriph\devices`)
+- **Local packs need consent.** A device matched only through a local pack (next to the exe or in `%APPDATA%\Perifericious\devices`)
   is listed with a **Connect** button and is not opened until the user confirms it (`DeviceRegistry.AllowLocal`). Built-in packs
   and demo devices do not ask. The receiver tables (Logitech receivers, Corsair shared receivers) are code, not pack data, so a
   local pack cannot add a receiver PID that would then get traffic.
@@ -38,13 +38,14 @@ These rules hold for every pack and every driver; the tests check the parts that
 | Location | When it is read | Status shown |
 |---|---|---|
 | `devices\<driver-id>\*.json` (repo root) | embedded into the exe by `build.ps1` (rebuild needed) | `Verified` if `verified_on_hardware` is true, else `Untested` |
-| `devices\` folder next to `OpenPeriph.exe` (any sub-folder) | at start, no rebuild | always `Untested (from local device file)` |
-| `%APPDATA%\OpenPeriph\devices\` (any sub-folder) | at start, no rebuild | always `Untested (from local device file)` |
+| `devices\` folder next to `Perifericious.exe` (any sub-folder) | at start, no rebuild | always `Untested (from local device file)` |
+| `%APPDATA%\Perifericious\devices\` (any sub-folder) | at start, no rebuild | always `Untested (from local device file)` |
+| `%APPDATA%\OpenPeriph\devices\` (0.1/0.2 name; read only until its one-time copy to the new folder, which happens on the first start) | at start, no rebuild | always `Untested (from local device file)` |
 
 A local pack can never claim Verified: `verified_on_hardware` is type-checked and then ignored. A local model with the same name as an
 existing model, or with a PID / wireless ID that is already listed, is skipped. A device that matches a local model is shown with a
 **Connect** button; nothing is sent to it until the user confirms. The app's Supported devices page has an **Open my devices
-folder** button that creates and opens `%APPDATA%\OpenPeriph\devices`. Start the app with `--offline` to try a pack's page with
+folder** button that creates and opens `%APPDATA%\Perifericious\devices`. Start the app with `--offline` to try a pack's page with
 `--demo` and no real devices at all.
 
 A file that cannot be used is **skipped with a reason**, never half-loaded. Reasons are listed in the "Ignored device files" section
@@ -229,7 +230,7 @@ Equalizer APO device name), `IHeadsetControlMode` (the headset reports app vs. d
 
 ### Demo devices
 
-`OpenPeriph.exe --demo <kind>:<text>` (repeatable) adds an in-memory fake of the first catalog model whose "vendor name" contains
+`Perifericious.exe --demo <kind>:<text>` (repeatable) adds an in-memory fake of the first catalog model whose "vendor name" contains
 `<text>` (`kind` = headset, mouse, keyboard, other), e.g. `--demo headset:"Arctis Nova 7" --demo mouse:G502`. Demo devices have the
 model's capabilities, never touch hardware and report `IsDemo = true`. Without `--demo` the demo driver finds nothing.
 

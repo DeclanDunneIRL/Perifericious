@@ -21,7 +21,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public enum LogitechLinkKind { Lightspeed, Unifying, Bolt, Nano, Wired }
 

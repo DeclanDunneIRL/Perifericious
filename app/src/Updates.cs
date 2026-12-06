@@ -27,7 +27,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using Microsoft.Win32;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public enum UpdateStatus { UpToDate, UpdateAvailable, Unknown, NoFeed }
 
@@ -53,7 +53,7 @@ namespace OpenPeriph
 
     public static class UpdateChecker
     {
-        public const string UserAgent = "OpenPeriph-update-check/0.2.0";
+        public const string UserAgent = "Perifericious-update-check/0.3.0";
         const string CorsairBase = "https://www.corsair.com/firmware-storage/firmware/public";
         const string CorsairPage = "https://www.corsair.com/us/en/s/downloads";
         const string LenovoPage = "https://pcsupport.lenovo.com/";
@@ -616,7 +616,7 @@ namespace OpenPeriph
                     return r;
                 }
                 default:
-                    c.UnknownWhy.Add("Uses a check OpenPeriph doesn't evaluate (" + e.Name.TrimStart('_') + ")");
+                    c.UnknownWhy.Add("Uses a check Perifericious doesn't evaluate (" + e.Name.TrimStart('_') + ")");
                     return Tri.U;
             }
         }

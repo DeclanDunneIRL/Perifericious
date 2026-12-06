@@ -11,7 +11,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     // ======================================================================== icon glyphs (Segoe Fluent Icons / MDL2 Assets)
     static class G
@@ -44,8 +44,14 @@ namespace OpenPeriph
 
         // ---- one spacing scale (DIP) and one type ramp, used by every page
         public const double S1 = 4, S2 = 8, S3 = 12, S4 = 16, S6 = 24, S8 = 32;
-        /// <summary>Page title / card title / body / secondary text / caption (section labels, axis labels).</summary>
-        public const double FsTitle = 24, FsCard = 15, FsBody = 13, FsSmall = 12, FsCaption = 11;
+        /// <summary>Page title (bold, display face) / card title / body / secondary text / caption (section labels, axis labels).
+        /// FsHero is for big numbers and the welcome title (see docs\Design.md).</summary>
+        /// <summary>Page title size in a narrow window (long model names stay on one line with their tags).</summary>
+        public const double FsTitleCompact = 22;
+        public const double FsTitle = 28, FsCard = 15, FsBody = 13, FsSmall = 12, FsCaption = 11, FsHero = 32;
+        /// <summary>Corner radii: cards, inputs (text box, combo), small surfaces (rows, menus, tiles), pills (buttons, chips,
+        /// switches, tags; any value >= half the height draws a full pill).</summary>
+        public const double RCard = 16, RInput = 10, RSmall = 8, RPill = 16;
 
         public static void Ref(FrameworkElement e, DependencyProperty p, string key) { e.SetResourceReference(p, key); }
 
@@ -67,7 +73,7 @@ namespace OpenPeriph
 
         public static Border Card(UIElement child)
         {
-            var b = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(S6, S4 + S1, S6, S4 + S1), Margin = new Thickness(0, 0, 0, S3), Child = child, SnapsToDevicePixels = true };
+            var b = new Border { CornerRadius = new CornerRadius(RCard), BorderThickness = new Thickness(1), Padding = new Thickness(S6, S4 + S1, S6, S4 + S1), Margin = new Thickness(0, 0, 0, S3), Child = child, SnapsToDevicePixels = true };
             b.SetResourceReference(Border.BackgroundProperty, "Card");
             b.SetResourceReference(Border.BorderBrushProperty, "Stroke");
             return b;
@@ -90,29 +96,66 @@ namespace OpenPeriph
                 fe.VerticalAlignment = string.IsNullOrEmpty(desc) ? VerticalAlignment.Center : VerticalAlignment.Top;
                 fe.Margin = new Thickness(S3, 0, 0, 0);
                 g.Children.Add(right);
+                // a button (or a group of buttons) beside a long description squeezes it into a narrow column: in a narrow
+                // card the buttons move under the description instead (switches and pills always stay on the right)
+                if (!string.IsNullOrEmpty(desc) && IsActions(right))
+                {
+                    g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    var align = fe.HorizontalAlignment;
+                    int under = -1;
+                    g.SizeChanged += (o, e) =>
+                    {
+                        double w = e.NewSize.Width;
+                        int u = w < 560 || fe.DesiredSize.Width > w * 0.4 ? 1 : 0;
+                        if (u == under) return;
+                        under = u;
+                        Grid.SetRow(fe, u); Grid.SetColumn(fe, u == 1 ? 0 : 1);
+                        fe.HorizontalAlignment = u == 1 ? HorizontalAlignment.Left : align;
+                        fe.Margin = u == 1 ? new Thickness(0, S3, 0, 0) : new Thickness(S3, 0, 0, 0);
+                    };
+                }
             }
             return g;
         }
 
+        /// <summary>True for a button, or a panel holding only buttons (not switches or check boxes).</summary>
+        static bool IsActions(UIElement e)
+        {
+            if (e is ButtonBase) return !(e is ToggleButton);
+            var p = e as Panel;
+            if (p == null || p.Children.Count == 0) return false;
+            foreach (UIElement c in p.Children) if (!(c is ButtonBase) || c is ToggleButton) return false;
+            return true;
+        }
+
         /// <summary>Width of the label column in every settings row, so controls line up across cards and pages. Below
         /// CompactWidth (window) it narrows to LabelColCompact; every row, note and indent follows (see SetCompact).</summary>
-        public const double LabelCol = 160, LabelColCompact = 120, CompactWidth = 900;
+        public const double LabelCol = 176, LabelColCompact = 112, CompactWidth = 900;
         /// <summary>Width of the value text right of every slider (one right edge for all values).</summary>
         public const double ValueCol = 56;
 
         static double labelNow = LabelCol;
         static readonly List<KeyValuePair<WeakReference, Thickness>> indented = new List<KeyValuePair<WeakReference, Thickness>>();
 
-        /// <summary>The label column width right now (160, or 120 in a narrow window).</summary>
+        /// <summary>The label column width right now (176, or 112 in a narrow window).</summary>
         public static double LabelNow { get { return labelNow; } }
 
         static void EnsureLabelRes()
         {
             var app = Application.Current;
             if (app != null && !app.Resources.Contains("LabelColW")) app.Resources["LabelColW"] = new GridLength(labelNow);
+            if (app != null && !app.Resources.Contains("TitleFs")) app.Resources["TitleFs"] = labelNow == LabelCol ? FsTitle : FsTitleCompact;
         }
 
-        /// <summary>A label column that follows the current width (160 / 120).</summary>
+        /// <summary>Page title size that follows the window width (28, or 22 in a narrow window).</summary>
+        public static void TitleSize(TextBlock t)
+        {
+            EnsureLabelRes();
+            if (Application.Current != null) t.SetResourceReference(TextBlock.FontSizeProperty, "TitleFs");
+        }
+
+        /// <summary>A label column that follows the current width (176 / 112).</summary>
         public static ColumnDefinition LabelColumn()
         {
             EnsureLabelRes();
@@ -132,13 +175,21 @@ namespace OpenPeriph
             }
         }
 
-        /// <summary>Narrow window: label column 120 instead of 160 (the main window calls this on resize).</summary>
+        /// <summary>Narrow window: label column 112 instead of 176 (the main window calls this on resize).</summary>
         public static void SetCompact(bool compact)
         {
             double w = compact ? LabelColCompact : LabelCol;
             if (w == labelNow) return;
             labelNow = w;
-            if (Application.Current != null) Application.Current.Resources["LabelColW"] = new GridLength(w);
+            if (Application.Current != null)
+            {
+                Application.Current.Resources["LabelColW"] = new GridLength(w);
+                Application.Current.Resources["TitleFs"] = compact ? FsTitleCompact : FsTitle;
+                // chips: a little tighter so a row of 6 profiles or 4 polling rates stays on one line
+                Application.Current.Resources["ChipPad"] = compact ? new Thickness(10, 4, 10, 4) : new Thickness(14, 4, 14, 4);
+                Application.Current.Resources["ChipMinW"] = compact ? 36.0 : 44.0;
+                Application.Current.Resources["ChipGap"] = compact ? new Thickness(0, 0, 6, 6) : new Thickness(0, 0, 8, 8);
+            }
             lock (indented)
             {
                 indented.RemoveAll(x => !x.Key.IsAlive);
@@ -213,7 +264,7 @@ namespace OpenPeriph
             t.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        /// <summary>Small upper-case section label ("DEVICES", "UPDATE AVAILABLE").</summary>
+        /// <summary>Small upper-case section label ("DEVICES", "UPDATE AVAILABLE"), faint and semibold.</summary>
         public static TextBlock Caption(string text)
         {
             var t = T(text.ToUpperInvariant(), FsCaption, "TextFaint", FontWeights.SemiBold);
@@ -235,8 +286,36 @@ namespace OpenPeriph
             return i;
         }
 
+        /// <summary>Combo entry whose text ends in "..." when the drop-down is narrower than the text (the selected text too).
+        /// Use it for long names such as Windows audio device names.</summary>
+        public static ComboBoxItem ComboItemTrimmed(string text, object tag, string tip)
+        {
+            var i = ComboItem(text, tag, tip);
+            i.ContentTemplate = TrimmedText;
+            return i;
+        }
+
+        static DataTemplate trimmedText;
+        public static DataTemplate TrimmedText
+        {
+            get
+            {
+                if (trimmedText != null) return trimmedText;
+                var f = new FrameworkElementFactory(typeof(TextBlock));
+                f.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
+                f.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+                f.SetValue(TextBlock.TextWrappingProperty, TextWrapping.NoWrap);
+                var t = new DataTemplate { VisualTree = f };
+                t.Seal();
+                trimmedText = t;
+                return t;
+            }
+        }
+
         /// <summary>Thin level meter (0..1 via Set). Cheap: one scale transform per update, no layout pass.</summary>
         public static Meter Meter() { return new Meter(); }
+        /// <summary>Level meter in another brush ("Good" for a plain live/healthy level).</summary>
+        public static Meter Meter(string brush) { return new Meter(brush); }
 
         /// <summary>#RRGGBB entry with a placeholder (WPF's TextBox has none), left-aligned under a swatch row.</summary>
         public static Grid HexBox(out TextBox box)
@@ -244,7 +323,7 @@ namespace OpenPeriph
             var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
             var tb = new TextBox { Width = 104, ToolTip = "Any color as #RRGGBB (as in an image editor), press Enter" };
             var hint = T("#RRGGBB", 13, "TextFaint");
-            hint.IsHitTestVisible = false; hint.VerticalAlignment = VerticalAlignment.Center; hint.Margin = new Thickness(10, 0, 0, 0);
+            hint.IsHitTestVisible = false; hint.VerticalAlignment = VerticalAlignment.Center; hint.Margin = new Thickness(11, 0, 0, 0);
             System.Action sync = () => hint.Visibility = string.IsNullOrEmpty(tb.Text) && !tb.IsKeyboardFocused ? Visibility.Visible : Visibility.Collapsed;
             tb.TextChanged += (o, e) => sync();
             tb.GotKeyboardFocus += (o, e) => sync();
@@ -296,6 +375,7 @@ namespace OpenPeriph
         {
             var r = new RadioButton { Content = text, GroupName = group, Tag = tag, Margin = new Thickness(0, 0, S2, S2) };
             r.SetResourceReference(FrameworkElement.StyleProperty, "Chip");
+            if (Application.Current != null && Application.Current.Resources.Contains("ChipGap")) r.SetResourceReference(FrameworkElement.MarginProperty, "ChipGap");
             return r;
         }
 
@@ -320,7 +400,7 @@ namespace OpenPeriph
             if (glyph != null) { var g = Glyph(glyph, 12, fg); g.Margin = new Thickness(0, 0, 6, 0); sp.Children.Add(g); }
             var t = T(text, 12, fg, FontWeights.SemiBold); t.VerticalAlignment = VerticalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap;
             sp.Children.Add(t);
-            var b = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(S3, S1, S3, S1), Child = sp, VerticalAlignment = VerticalAlignment.Center };
+            var b = new Border { CornerRadius = new CornerRadius(RPill), Padding = new Thickness(S3, S1 + 1, S3, S1 + 1), Child = sp, VerticalAlignment = VerticalAlignment.Center };
             b.SetResourceReference(Border.BackgroundProperty, bg);
             return b;
         }
@@ -329,12 +409,140 @@ namespace OpenPeriph
         public static Border Tag(string text, string fg, string bg, string tip)
         {
             var t = T(text, FsCaption, fg, FontWeights.SemiBold); t.TextWrapping = TextWrapping.NoWrap;
-            var b = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 2, 8, 2), Child = t, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, S2, 0), ToolTip = tip };
+            var b = new Border { CornerRadius = new CornerRadius(RPill), Padding = new Thickness(10, 3, 10, 3), Child = t, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, S2, 0), ToolTip = tip };
             b.SetResourceReference(Border.BackgroundProperty, bg);
             return b;
         }
 
         public static WrapPanel Wrap() { return new WrapPanel { Orientation = Orientation.Horizontal }; }
+
+        // ---------------------------------------------------------------- Neon arcade helpers (see docs\Design.md)
+
+        /// <summary>Primary action: gradient pill, dark ink text, glow on hover. One per card at most.</summary>
+        public static Button Primary(string text, RoutedEventHandler click) { return Btn(text, "AccentBtn", click); }
+
+        /// <summary>Destructive action (delete, remove, reset everything): soft red pill.</summary>
+        public static Button Danger(string text, RoutedEventHandler click) { return Btn(text, "DangerBtn", click); }
+
+        /// <summary>Adds the soft accent glow to an active/hovered primary element (static effect; use sparingly).</summary>
+        public static void Glow(FrameworkElement e) { e.SetResourceReference(UIElement.EffectProperty, "GlowFx"); }
+        /// <summary>The smaller glow, for small marks (a selected bar, a dot, a thumb).</summary>
+        public static void GlowSoft(FrameworkElement e) { e.SetResourceReference(UIElement.EffectProperty, "GlowSoftFx"); }
+        public static void NoGlow(FrameworkElement e) { e.ClearValue(UIElement.EffectProperty); }
+
+        /// <summary>A rounded bar filled with the signature gradient (accents, dividers under a hero, progress you draw yourself).</summary>
+        public static Border GradientBar(double width, double height)
+        {
+            var b = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(height / 2), SnapsToDevicePixels = true };
+            b.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
+            return b;
+        }
+
+        /// <summary>Text painted with a gradient brush key ("AccentGradient", "WordmarkGradient"). For big numbers and short
+        /// highlights only (the gradient is not text-safe below 18 px on light backgrounds).</summary>
+        public static TextBlock GradientText(string text, double size, FontWeight weight, string brush)
+        {
+            var t = new TextBlock { Text = text, FontSize = size, FontWeight = weight, FontFamily = UiTheme.DisplayFont, TextWrapping = TextWrapping.NoWrap };
+            t.SetResourceReference(TextBlock.ForegroundProperty, brush ?? "AccentGradient");
+            return t;
+        }
+
+        /// <summary>Big bold display text (hero numbers, welcome titles): display face, Text colour.</summary>
+        public static TextBlock Display(string text, double size)
+        {
+            var t = T(text, size, "Text", FontWeights.Bold);
+            t.FontFamily = UiTheme.DisplayFont;
+            return t;
+        }
+
+        /// <summary>A hover-tinted list row (mixer apps, catalog entries, update items): 10 px radius, 12x8 padding, >= 40 tall.</summary>
+        public static Border ListRow(UIElement child)
+        {
+            var b = new Border { Child = child, SnapsToDevicePixels = true };
+            b.SetResourceReference(FrameworkElement.StyleProperty, "ListRow");
+            return b;
+        }
+
+        /// <summary>Card title with a small gradient tick on its left: for the one hero card of a page (keep plain CardHeader elsewhere).</summary>
+        public static FrameworkElement CardHeaderAccent(string title, string desc, UIElement right)
+        {
+            var h = (Grid)CardHeader(title, desc, right);
+            var sp = (StackPanel)h.Children[0];
+            var titleText = (TextBlock)sp.Children[0];
+            sp.Children.RemoveAt(0);
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var tick = GradientBar(4, 16); tick.Margin = new Thickness(0, 0, S2, 0); tick.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(tick); row.Children.Add(titleText);
+            sp.Children.Insert(0, row);
+            return h;
+        }
+
+        /// <summary>The PERIFERICIOUS wordmark: bold display caps with letter spacing, painted with WordmarkGradient. Built once
+        /// as one frozen geometry (WPF text has no letter spacing).</summary>
+        public static FrameworkElement Wordmark(string text, double size, double spacing)
+        {
+            return Wordmark(text, size, spacing, FontWeights.Bold);
+        }
+
+        /// <summary>Wordmark in another weight. ExtraBold and heavier use Segoe UI's Black face (Segoe UI Variable stops at
+        /// Bold): chunky arcade caps for the logo in the rail and on About.</summary>
+        public static FrameworkElement Wordmark(string text, double size, double spacing, FontWeight weight)
+        {
+            bool heavy = weight.ToOpenTypeWeight() >= FontWeights.ExtraBold.ToOpenTypeWeight();
+            var face = new Typeface(heavy ? new FontFamily("Segoe UI") : UiTheme.DisplayFont, FontStyles.Normal, heavy ? FontWeights.Black : weight, FontStretches.Normal);
+            var geo = new GeometryGroup { FillRule = FillRule.Nonzero };
+            double x = 0;
+            foreach (char ch in text)
+            {
+#pragma warning disable 618
+                var ft = new FormattedText(ch.ToString(), System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, Brushes.Black);
+#pragma warning restore 618
+                geo.Children.Add(ft.BuildGeometry(new Point(x, 0)));
+                x += ft.WidthIncludingTrailingWhitespace + spacing;
+            }
+            geo.Freeze();
+            var path = new System.Windows.Shapes.Path { Data = geo, SnapsToDevicePixels = false, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+            path.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "WordmarkGradient");
+            System.Windows.Automation.AutomationProperties.SetName(path, text);
+            return path;
+        }
+
+        /// <summary>The app mark: dark violet rounded tile with a gradient diamond and a centre gem (same art as app.ico).</summary>
+        public static FrameworkElement Mark(double size)
+        {
+            var g = new Grid { Width = size, Height = size, SnapsToDevicePixels = true };
+            var tile = new Border { CornerRadius = new CornerRadius(size * 0.28), BorderThickness = new Thickness(1) };
+            tile.SetResourceReference(Border.BackgroundProperty, "MarkBg");
+            var edge = new LinearGradientBrush(Color.FromArgb(0x90, 0xFF, 0x3C, 0xAC), Color.FromArgb(0x90, 0x2B, 0xD2, 0xFF), new Point(0, 0), new Point(1, 1)); edge.Freeze();
+            tile.BorderBrush = edge;
+            g.Children.Add(tile);
+            double s = size;
+            var ring = new StreamGeometry();
+            using (var c = ring.Open())
+            {
+                c.BeginFigure(new Point(s * 0.5, s * 0.21), false, true);
+                c.LineTo(new Point(s * 0.79, s * 0.5), true, true);
+                c.LineTo(new Point(s * 0.5, s * 0.79), true, true);
+                c.LineTo(new Point(s * 0.21, s * 0.5), true, true);
+            }
+            ring.Freeze();
+            var ringPath = new System.Windows.Shapes.Path { Data = ring, StrokeThickness = Math.Max(1.6, s * 0.085), StrokeLineJoin = PenLineJoin.Round };
+            ringPath.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "AccentGradientD");
+            g.Children.Add(ringPath);
+            var gem = new StreamGeometry();
+            using (var c = gem.Open())
+            {
+                c.BeginFigure(new Point(s * 0.5, s * 0.39), true, true);
+                c.LineTo(new Point(s * 0.61, s * 0.5), true, true);
+                c.LineTo(new Point(s * 0.5, s * 0.61), true, true);
+                c.LineTo(new Point(s * 0.39, s * 0.5), true, true);
+            }
+            gem.Freeze();
+            var gemPath = new System.Windows.Shapes.Path { Data = gem };
+            gemPath.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentGradientD");
+            g.Children.Add(gemPath);
+            return g;
+        }
 
         public static string Friendly(Exception ex)
         {
@@ -380,7 +588,51 @@ namespace OpenPeriph
             string n = m != null && !string.IsNullOrEmpty(m.Name) ? m.Name : (fallback ?? "Device");
             int p = n.IndexOf(" (", StringComparison.Ordinal);
             if (p > 3 && n.EndsWith(")")) n = n.Substring(0, p);
-            return n.Trim();
+            return DisplayName(n.Trim());
+        }
+
+        static readonly Dictionary<string, string> brandCase = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "HYPERX", "HyperX" }, { "STEELSERIES", "SteelSeries" }, { "LIGHTSPEED", "Lightspeed" }, { "LIGHTSYNC", "Lightsync" }
+        };
+
+        /// <summary>Calm title case for names a device reports in capitals: "VOID WIRELESS v2" -> "Void Wireless v2",
+        /// "ARCTIS NOVA 7" -> "Arctis Nova 7". Short all-caps words stay (RGB, USB, PRO, G305, Gen 8) and mixed case is kept.
+        /// Works inside brackets too ("Headset Earphone (CORSAIR VOID ...)" -> "Headset Earphone (Corsair Void ...)"), and a
+        /// shouted version token in an all-caps name is calmed ("VOID WIRELESS V2" -> "Void Wireless v2").</summary>
+        public static string DisplayName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return name;
+            bool shouted = true;
+            foreach (char ch in name) if (char.IsLetter(ch) && !char.IsUpper(ch)) { shouted = false; break; }
+            var words = name.Split(' ');
+            for (int i = 0; i < words.Length; i++)
+            {
+                string all = words[i];
+                int a = 0, b = all.Length;
+                while (a < b && !char.IsLetterOrDigit(all[a])) a++;
+                while (b > a && !char.IsLetterOrDigit(all[b - 1])) b--;
+                if (b <= a) continue;
+                string w = all.Substring(a, b - a), outW = w;
+                string fixedCase;
+                if (brandCase.TryGetValue(w, out fixedCase)) { if (w.ToUpperInvariant() == w) outW = fixedCase; }
+                else if (shouted && w.Length >= 2 && w[0] == 'V' && IsDigits(w, 1)) outW = "v" + w.Substring(1);
+                else if (w.Length >= 4)
+                {
+                    bool allCapsLetters = true;
+                    foreach (char ch in w) if (!char.IsLetter(ch) || !char.IsUpper(ch)) { allCapsLetters = false; break; }
+                    if (allCapsLetters) outW = w.Substring(0, 1) + w.Substring(1).ToLowerInvariant();
+                }
+                if (!ReferenceEquals(outW, w)) words[i] = all.Substring(0, a) + outW + all.Substring(b);
+            }
+            return string.Join(" ", words);
+        }
+
+        static bool IsDigits(string s, int from)
+        {
+            if (from >= s.Length) return false;
+            for (int i = from; i < s.Length; i++) if (s[i] < '0' || s[i] > '9') return false;
+            return true;
         }
 
         /// <summary>Short label for the nav rail when several devices of a kind are present: no vendor, no "(...)" note, no
@@ -456,20 +708,22 @@ namespace OpenPeriph
     }
 
     // ======================================================================== level meter
-    /// <summary>A 3 px bar that shows a 0..1 level. Set() only changes a ScaleTransform (render-only, no layout), with a
+    /// <summary>A 4 px gradient bar that shows a 0..1 level. Set() only changes a ScaleTransform (render-only, no layout), with a
     /// short fall-off so the bar does not flicker at 20 Hz.</summary>
     sealed class Meter : Grid
     {
         readonly ScaleTransform scale = new ScaleTransform(0, 1);
         double shown;
 
-        public Meter()
+        public Meter() : this("AccentGradient") { }
+
+        public Meter(string brush)
         {
             // only the live level is drawn (no grey track of its own): a second grey track under the slider read as a
             // duplicate, disabled slider
-            Height = 3; SnapsToDevicePixels = true; IsHitTestVisible = false;
-            var fill = new Border { CornerRadius = new CornerRadius(1.5), RenderTransform = scale };
-            fill.SetResourceReference(Border.BackgroundProperty, "Good");
+            Height = 4; SnapsToDevicePixels = true; IsHitTestVisible = false;
+            var fill = new Border { CornerRadius = new CornerRadius(2), RenderTransform = scale };
+            fill.SetResourceReference(Border.BackgroundProperty, brush);
             Children.Add(fill);
         }
 
@@ -541,11 +795,11 @@ namespace OpenPeriph
     }
 
     // ======================================================================== settings
-    /// <summary>Tiny key=value file in %APPDATA%\OpenPeriph (UI memory only: last page, last colours).</summary>
+    /// <summary>Tiny key=value file in %APPDATA%\Perifericious (UI memory only: last page, last colours).</summary>
     static class UiSettings
     {
         static Dictionary<string, string> map;
-        static string PathName { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenPeriph", "settings.txt"); } }
+        static string PathName { get { return System.IO.Path.Combine(AppPaths.SettingsDir, "settings.txt"); } }
 
         static void Load()
         {
@@ -640,8 +894,9 @@ namespace OpenPeriph
             head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             TitleTags = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, K.S1, 0, 0) };
-            TitleText = K.T(navTitle, K.FsTitle, "Text", FontWeights.SemiBold);
+            TitleText = K.T(navTitle, K.FsTitle, "Text", FontWeights.Bold);
             TitleText.FontFamily = UiTheme.DisplayFont;
+            K.TitleSize(TitleText);
             TitleText.TextWrapping = TextWrapping.NoWrap; TitleText.TextTrimming = TextTrimming.CharacterEllipsis;
             TitleText.Margin = new Thickness(0, 0, K.S3, 0);
             // tags hug the title; when the line is too short for both they wrap under the title instead of squeezing
@@ -659,7 +914,8 @@ namespace OpenPeriph
             head.Children.Add(below);
             SizeChangedEventHandler fit = (s, e) => { TitleText.MaxWidth = Math.Max(120, tg.ActualWidth - TitleText.Margin.Right); };
             tg.SizeChanged += fit;
-            HeaderRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(K.S4, 0, 0, 0) };
+            // centred on the title line, like the tags beside the title
+            HeaderRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(K.S4, 0, 0, 0) };
             Grid.SetColumn(HeaderRight, 1);
             head.Children.Add(HeaderRight);
             Root.Children.Add(head);
@@ -678,7 +934,7 @@ namespace OpenPeriph
             mg.Children.Add(msgGlyph);
             Grid.SetColumn(msgText, 1); mg.Children.Add(msgText);
             Grid.SetColumn(close, 2); mg.Children.Add(close);
-            msgBar = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(K.S4, K.S2, K.S2, K.S2), Margin = new Thickness(K.S8, K.S4, K.S8, 0), MaxWidth = ColumnMax, Child = mg, Visibility = Visibility.Collapsed };
+            msgBar = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(K.S4, K.S2, K.S2, K.S2), Margin = new Thickness(K.S8, K.S4, K.S8, 0), MaxWidth = ColumnMax, Child = mg, Visibility = Visibility.Collapsed };
             msgBar.SetResourceReference(Border.BackgroundProperty, "BadSoft");
             Grid.SetRow(msgBar, 1);
             Root.Children.Add(msgBar);
@@ -765,9 +1021,9 @@ namespace OpenPeriph
             var g = new Grid { Margin = new Thickness(0, K.S2, 0, K.S2) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition());
-            var icon = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Top };
-            icon.SetResourceReference(Border.BackgroundProperty, "NeutralSoft");
-            var gl = K.Glyph(glyph, 18, "TextDim"); gl.HorizontalAlignment = HorizontalAlignment.Center;
+            var icon = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Top };
+            icon.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
+            var gl = K.Glyph(glyph, 18, "Accent"); gl.HorizontalAlignment = HorizontalAlignment.Center;
             icon.Child = gl;
             g.Children.Add(icon);
             var sp = new StackPanel { Margin = new Thickness(K.S4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -781,10 +1037,13 @@ namespace OpenPeriph
         public static StackPanel StateBlock(string glyph, string brush, out TextBlock glyphText, out TextBlock title, out TextBlock msg)
         {
             var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(K.S8, 0, K.S8, 64), MaxWidth = 440 };
-            glyphText = K.Glyph(glyph, 40, brush); glyphText.HorizontalAlignment = HorizontalAlignment.Center;
-            title = K.T("", 18, "Text", FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.TextAlignment = TextAlignment.Center; title.Margin = new Thickness(0, K.S4, 0, 0);
+            glyphText = K.Glyph(glyph, 34, brush); glyphText.HorizontalAlignment = HorizontalAlignment.Center;
+            var tile = new Border { Width = 80, Height = 80, CornerRadius = new CornerRadius(24), HorizontalAlignment = HorizontalAlignment.Center, BorderThickness = new Thickness(1), Child = glyphText };
+            tile.SetResourceReference(Border.BackgroundProperty, "Card");
+            tile.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            title = K.T("", 20, "Text", FontWeights.Bold); title.FontFamily = UiTheme.DisplayFont; title.HorizontalAlignment = HorizontalAlignment.Center; title.TextAlignment = TextAlignment.Center; title.Margin = new Thickness(0, K.S4, 0, 0);
             msg = K.T("", K.FsBody, "TextDim"); msg.TextAlignment = TextAlignment.Center; msg.HorizontalAlignment = HorizontalAlignment.Center; msg.Margin = new Thickness(0, K.S2, 0, 0);
-            sp.Children.Add(glyphText); sp.Children.Add(title); sp.Children.Add(msg);
+            sp.Children.Add(tile); sp.Children.Add(title); sp.Children.Add(msg);
             return sp;
         }
     }

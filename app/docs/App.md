@@ -19,7 +19,7 @@
 | `src/UiAboutPage.cs` | SYSTEM > About (feature `about`). |
 | `assets/app.ico` | App icon. |
 
-**Build.** `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1` builds `bin\OpenPeriph.exe` (~800 KB, WPF, C# 5, .NET Framework 4.x, no dependencies). Add `-Installer` to also build `bin\OpenPeriph-Setup.exe`.
+**Build.** `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1` builds `bin\Perifericious.exe` (~800 KB, WPF, C# 5, .NET Framework 4.x, no dependencies). Add `-Installer` to also build `bin\Perifericious-Setup.exe`.
 
 **Encoding.** The UI files are ASCII. Icon glyphs and typographic characters are written as `\uXXXX` escapes, so no BOM is needed.
 
@@ -113,11 +113,11 @@ A page that is not a device page is one class deriving from `UiFeature`, usually
   - Shown when Equalizer APO is missing, not ticked for the device, or Windows enhancements are off.
   - It lists the 4 steps of `ApoSetupGuide`: done steps are ticked and the current one is highlighted.
   - **Open download page** opens the official SourceForge page in the browser. **Check again** re-reads the registry.
-  - OpenPeriph never downloads, installs or starts anything.
+  - Perifericious never downloads, installs or starts anything.
 - **Equalizer on/off.**
-  - On writes OpenPeriph's file for that device (`EqualizerApo.Apply`); off removes it (`Remove`).
+  - On writes Perifericious's file for that device (`EqualizerApo.Apply`); off removes it (`Remove`).
   - The curve is kept in `settings.txt` while the EQ is off.
-  - The page says that Windows keeps applying the EQ after OpenPeriph closes.
+  - The page says that Windows keeps applying the EQ after Perifericious closes.
 - **Compare (A/B).** Bypass removes the file. The file is written back when bypass is switched off, another output is picked, the page is left, or the app closes.
 - **Curve.**
   - `UiEqCurve` draws the combined response (`EqMath.ResponseDb`) on a log axis with the 10 bands evenly spaced, from -12 to +12 dB.
@@ -171,20 +171,20 @@ There is one card per capability, in this order:
 **On this PC card.**
 - **Hear mic through Windows** (was "Sidetone boost") is Windows "Listen to this device" on the headset's mic, played into the same headset (`MicMonitor`).
 - **Mic level** is also what others hear in calls. **Mic boost** appears when the driver has one.
-- The card says that Listen stays on after OpenPeriph closes, and says so when Windows already listens to the mic on another device.
+- The card says that Listen stays on after Perifericious closes, and says so when Windows already listens to the mic on another device.
 - It is read off the UI thread at most every 5 s. Nothing is read or written for demo devices.
 - **Open equalizer** opens the Equalizer page with the headset's output picked.
 
 **Lighting card.**
 - Zone chips (Both/All, or each zone), a 10-colour palette, a hex box, brightness and Lights off, with a 220 ms debounce.
-- The preview is an ear cup for 2-zone headsets and zone blocks otherwise. It is a drawing of what OpenPeriph last set ("Not set by OpenPeriph" before that).
+- The preview is an ear cup for 2-zone headsets and zone blocks otherwise. It is a drawing of what Perifericious last set ("Not set by Perifericious" before that).
 - On/off-only devices get On/Off chips and no colour sentence.
 - "Let ... control lighting" appears only when `IZoneLighting.CanReleaseLighting` is true.
 - Low/High chips replace the brightness slider when `BrightnessLevels` is 2-10.
 
 ### Unknown values
 
-A value the device cannot report shows '?'. Its control is left unselected and unchanged; nothing is written until you choose a value. For write-only devices, the card shows what OpenPeriph set during this session.
+A value the device cannot report shows '?'. Its control is left unselected and unchanged; nothing is written until you choose a value. For write-only devices, the card shows what Perifericious set during this session.
 
 ### Threading
 
@@ -253,7 +253,12 @@ This view is SYSTEM > Supported devices; the welcome page links to it too. The c
 
 ## Settings
 
-`%APPDATA%\OpenPeriph\settings.txt` holds UI memory only:
+Up to 0.2.0 the app was called OpenPeriph. On start, `AppPaths.MigrateSettings()` (`Core\AppPaths.cs`) copies every file of
+`%APPDATA%\OpenPeriph` that `%APPDATA%\Perifericious` does not have yet, then writes `copied-from-OpenPeriph.txt` there so it
+runs once. It never overwrites or deletes anything; the old folder stays for going back. The start-up cache moved from
+`%LOCALAPPDATA%\OpenPeriph` to `%LOCALAPPDATA%\Perifericious` (the installer removes the old one).
+
+`%APPDATA%\Perifericious\settings.txt` holds UI memory only:
 
 | Key | Meaning |
 |---|---|
@@ -268,11 +273,11 @@ Other files:
 
 | Path | Contents |
 |---|---|
-| `%APPDATA%\OpenPeriph\eq\*.json` | Your EQ presets (`EqPresets.UserDir`). |
-| `%LOCALAPPDATA%\OpenPeriph\startup.jitprofile` | The .NET multi-core JIT profile. |
+| `%APPDATA%\Perifericious\eq\*.json` | Your EQ presets (`EqPresets.UserDir`). |
+| `%LOCALAPPDATA%\Perifericious\startup.jitprofile` | The .NET multi-core JIT profile. |
 
 ## Updates page
 
 - The check runs once, the first time the page opens, and never at start-up. "Check now" runs it again.
 - Live firmware versions are passed only from devices that are connected right now: the Corsair VOID v2 headset (`corsair:10761`) and the Logitech G305 (`logitech:g305`).
-- "Download & verify" opens an in-window confirmation. It states the file name, source host, size and destination (`Downloads\OpenPeriph`), and that the file is not installed, run or flashed.
+- "Download & verify" opens an in-window confirmation. It states the file name, source host, size and destination (`Downloads\Perifericious`), and that the file is not installed, run or flashed.

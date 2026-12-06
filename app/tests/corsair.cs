@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows.Media;
-using OpenPeriph;
+using Perifericious;
 
 static class CorsairTest
 {

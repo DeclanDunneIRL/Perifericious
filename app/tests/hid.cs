@@ -1,5 +1,5 @@
 using System;
-using OpenPeriph;
+using Perifericious;
 
 // Smoke test for Hid.cs: lists the collections of the three target devices.
 static class HidTest

@@ -21,7 +21,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>Nav rail sections, in this order.</summary>
     enum NavGroup { Devices = 0, Audio = 1, System = 2 }

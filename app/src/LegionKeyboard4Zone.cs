@@ -8,7 +8,7 @@
 //   OpenRGB (gitlab CalcProgrammer1/OpenRGB): Controllers/LenovoControllers/Lenovo4ZoneUSBController/* (same frame), LenovoDevices.h (Spectrum PIDs)
 // Frame: [CC 16 effect speed brightness  z1RGB z2RGB z3RGB z4RGB  00 waveLTR waveRTL  00 x13]  (byte 0 = report ID 0xCC).
 // The protocol is WRITE-ONLY: none of the sources reads the state back, so this module never sends a GetFeature and only
-// remembers what OpenPeriph itself last wrote (LastSet). Nothing here touches firmware or flash.
+// remembers what Perifericious itself last wrote (LastSet). Nothing here touches firmware or flash.
 // SAFETY: TryOpen never opens a PID that has a Spectrum (960-byte) collection or is a known Spectrum PID, and never sends on open.
 using System;
 using System.Collections.Generic;
@@ -16,7 +16,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>4-zone effects (LLT RGBKeyboardBacklightEffect / L5P BaseEffects). Values are the wire byte 2.</summary>
     public enum FourZoneEffect : byte { Static = 1, Breathing = 3, Wave = 4, Smooth = 6 }
@@ -24,7 +24,7 @@ namespace OpenPeriph
     /// <summary>Wave direction. LeftToRight sets byte 18 (LLT WaveLTR, L5P RightWave); RightToLeft sets byte 19 (LLT WaveRTL, L5P LeftWave).</summary>
     public enum FourZoneDirection : byte { None = 0, LeftToRight = 1, RightToLeft = 2 }
 
-    /// <summary>A 4-zone lighting state as OpenPeriph last wrote it (the keyboard cannot report its state).</summary>
+    /// <summary>A 4-zone lighting state as Perifericious last wrote it (the keyboard cannot report its state).</summary>
     public sealed class FourZoneState
     {
         public bool Off;                 // true = the LLT "Off" frame was sent (all zero)
@@ -94,9 +94,9 @@ namespace OpenPeriph
         public string Kind { get { return "4-zone RGB"; } }
         public string Product { get { var d = dev; return d == null ? null : d.Info.Product; } }
         public int Pid { get { var d = dev; return d == null ? -1 : LegionKeyboards.PidFromPath(d.Info.Path); } }
-        /// <summary>Always false: the 4-zone protocol has no read request. Show LastSet as "last set by OpenPeriph".</summary>
+        /// <summary>Always false: the 4-zone protocol has no read request. Show LastSet as "last set by Perifericious".</summary>
         public bool CanReadState { get { return false; } }
-        /// <summary>The state OpenPeriph last wrote in this session, or null. NOT read from the keyboard.</summary>
+        /// <summary>The state Perifericious last wrote in this session, or null. NOT read from the keyboard.</summary>
         public FourZoneState LastSet { get { lock (sync) return last; } }
 
         // ---------------- detection (passive) ----------------
@@ -222,7 +222,7 @@ namespace OpenPeriph
             }
         }
 
-        /// <summary>Re-sends the last state written by OpenPeriph (e.g. to undo Off). False when nothing was set yet.</summary>
+        /// <summary>Re-sends the last state written by Perifericious (e.g. to undo Off). False when nothing was set yet.</summary>
         public bool ReapplyLast()
         {
             FourZoneState s = LastSet;
@@ -258,7 +258,7 @@ namespace OpenPeriph
         static List<SupportedModel> models;
 
         /// <summary>4-zone models: model packs devices\legion-4zone\*.json (PIDs and labels from L5P-Keyboard-RGB
-        /// KNOWN_DEVICE_INFOS). None tested on hardware by OpenPeriph.</summary>
+        /// KNOWN_DEVICE_INFOS). None tested on hardware by Perifericious.</summary>
         public static IEnumerable<SupportedModel> Models
         {
             get

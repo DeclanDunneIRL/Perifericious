@@ -21,7 +21,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     sealed class AppOptions
     {
@@ -43,14 +43,14 @@ namespace OpenPeriph
         readonly Button supported;
         public bool Searching = true;
 
-        public UiWelcomePage(Action showSupported) : base("OpenPeriph", G.Device)
+        public UiWelcomePage(Action showSupported) : base("Perifericious", G.Device)
         {
             TitleText.Text = "";
             SubText.Visibility = Visibility.Collapsed;
             ChipRow.Visibility = Visibility.Collapsed;
             Scroll.Visibility = Visibility.Collapsed;
-            var sp = StateBlock(G.Device, "TextFaint", out glyph, out title, out msg);
-            supported = K.Btn("Supported devices", null, (o, e) => showSupported());
+            var sp = StateBlock(G.Device, "Accent", out glyph, out title, out msg);
+            supported = K.Primary("Supported devices", (o, e) => showSupported());
             supported.HorizontalAlignment = HorizontalAlignment.Center; supported.Margin = new Thickness(0, K.S6, 0, 0);
             sp.Children.Add(supported);
             ContentHost.Children.Add(sp);
@@ -72,7 +72,8 @@ namespace OpenPeriph
 
     sealed class UiMainWindow : Window
     {
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
+        const double RailWide = 224, RailCompact = 200;
         static UiMainWindow instance;
 
         /// <summary>One nav entry: a device page, Bluetooth, the welcome page, or a feature (whose page is created on first visit).</summary>
@@ -119,7 +120,7 @@ namespace OpenPeriph
             this.opt = opt;
             // screenshot runs (testing) must not take focus: keys typed into another window would otherwise move the nav selection
             if (!string.IsNullOrEmpty(opt.Screenshot)) ShowActivated = false;
-            Title = "OpenPeriph";
+            Title = "Perifericious";
             SetResourceReference(StyleProperty, "WinStyle");
             // a sensible default that fits a 1366x768 laptop at 125 %; never larger than the work area
             var wa = SystemParameters.WorkArea;
@@ -146,20 +147,25 @@ namespace OpenPeriph
             welcome = new UiWelcomePage(() => OpenFeature("supported", null));
             Timing.Mark("pages");
 
-            var railCol = new ColumnDefinition { Width = new GridLength(212) };
+            var railCol = new ColumnDefinition { Width = new GridLength(RailWide) };
             root.ColumnDefinitions.Add(railCol);
             root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
-            // narrow window (below 900 DIP): a narrower rail and label column leave the controls room to breathe
+            // narrow window (below 900 DIP): a narrower rail and label column leave the controls room to breathe. The compact
+            // rail still fits the longest feature label ("Supported devices") on one line.
             SizeChanged += (o, e) =>
             {
                 bool compact = e.NewSize.Width < K.CompactWidth;
-                railCol.Width = new GridLength(compact ? 184 : 212);
+                railCol.Width = new GridLength(compact ? RailCompact : RailWide);
                 K.SetCompact(compact);
             };
             root.ColumnDefinitions.Add(new ColumnDefinition());
             root.Children.Add(BuildRail());
             var div = new Border(); div.SetResourceReference(Border.BackgroundProperty, "Stroke");
+            div.Opacity = 0.7;
             Grid.SetColumn(div, 1); root.Children.Add(div);
+            var wash = new Border { IsHitTestVisible = false };
+            wash.SetResourceReference(Border.BackgroundProperty, "PageWash");
+            Grid.SetColumn(wash, 2); root.Children.Add(wash);
             Grid.SetColumn(pageHost, 2); root.Children.Add(pageHost);
             AddPage(welcome);
             SetEntries(BuildEntries());
@@ -563,19 +569,19 @@ namespace OpenPeriph
         FrameworkElement BuildRail()
         {
             var g = new Grid();
+            g.SetResourceReference(Panel.BackgroundProperty, "Rail");
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             g.RowDefinitions.Add(new RowDefinition());
 
-            var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(K.S6, K.S6, K.S4, K.S4) };
-            var mark = new Grid { Width = 24, Height = 24 };
-            var markBg = new Border { CornerRadius = new CornerRadius(6) };
-            markBg.SetResourceReference(Border.BackgroundProperty, "Accent");
-            var ring = new Ellipse { Width = 12, Height = 12, StrokeThickness = 2.4 };
-            ring.SetResourceReference(Shape.StrokeProperty, "AccentText");
-            mark.Children.Add(markBg); mark.Children.Add(ring);
+            // brand: the diamond mark + the gradient PERIFERICIOUS wordmark (shrinks to fit the compact rail)
+            var brand = new Grid { Margin = new Thickness(K.S4, K.S6, K.S3, K.S4 + K.S1) };
+            brand.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            brand.ColumnDefinitions.Add(new ColumnDefinition());
+            var mark = K.Mark(28);
             brand.Children.Add(mark);
-            var name = K.T("OpenPeriph", K.FsCard, "Text", FontWeights.SemiBold); name.VerticalAlignment = VerticalAlignment.Center; name.Margin = new Thickness(K.S3, 0, 0, 1);
-            brand.Children.Add(name);
+            var word = new Viewbox { Child = K.Wordmark("PERIFERICIOUS", 19, 1.4, FontWeights.Black), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(K.S2 + 2, 1, 0, 0) };
+            Grid.SetColumn(word, 1); brand.Children.Add(word);
+            brand.ToolTip = "Perifericious " + Version;
             g.Children.Add(brand);
 
             var sv = new ScrollViewer { Content = navPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
@@ -586,18 +592,27 @@ namespace OpenPeriph
             return g;
         }
 
+        /// <summary>Selected nav entry: accent icon and semibold label (the template adds the tinted pill and gradient bar).</summary>
+        static void MarkNav(NavEntry ne, bool on)
+        {
+            ne.Icon.SetResourceReference(TextBlock.ForegroundProperty, on ? "Accent" : "TextDim");
+            ne.Label.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+
         NavEntry MakeNav(NavEntry ne)
         {
+            var entry0 = ne;
             var cg = new Grid();
             cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
             cg.ColumnDefinitions.Add(new ColumnDefinition());
             cg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             cg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            ne.Icon = K.Glyph(ne.Glyph, 16, "Text");
+            ne.Icon = K.Glyph(ne.Glyph, 16, "TextDim");
             cg.Children.Add(ne.Icon);
             ne.Label = K.T(ne.Title, K.FsBody, "Text"); ne.Label.VerticalAlignment = VerticalAlignment.Center;
-            // two lines at most: similar model names stay apart ("Arctis Nova 7" / "Arctis Nova 7 Gen 2")
-            ne.Label.TextWrapping = TextWrapping.Wrap; ne.Label.TextTrimming = TextTrimming.CharacterEllipsis;
+            // device names: two lines at most, so similar model names stay apart ("Arctis Nova 7" / "Arctis Nova 7 Gen 2");
+            // feature labels always stay on one line (the compact rail is sized for "Supported devices")
+            ne.Label.TextWrapping = ne.Feature != null ? TextWrapping.NoWrap : TextWrapping.Wrap; ne.Label.TextTrimming = TextTrimming.CharacterEllipsis;
             ne.Label.MaxHeight = Math.Ceiling(K.FsBody * 1.34 * 2) + 1; ne.Label.LineHeight = Math.Ceiling(K.FsBody * 1.34);
             Grid.SetColumn(ne.Label, 1); cg.Children.Add(ne.Label);
             ne.Info = K.T("", K.FsSmall, "TextDim"); ne.Info.VerticalAlignment = VerticalAlignment.Center; ne.Info.Margin = new Thickness(K.S1, 0, K.S2, 0);
@@ -605,12 +620,14 @@ namespace OpenPeriph
             Grid.SetColumn(ne.Info, 2); cg.Children.Add(ne.Info);
             ne.Dot = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
             Grid.SetColumn(ne.Dot, 3); cg.Children.Add(ne.Dot);
-            ne.BadgeText = K.T("", K.FsCaption, "AccentText", FontWeights.SemiBold); ne.BadgeText.HorizontalAlignment = HorizontalAlignment.Center;
-            ne.Badge = new Border { CornerRadius = new CornerRadius(8), MinWidth = 18, Height = 16, Padding = new Thickness(5, 0, 5, 0), Child = ne.BadgeText, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
-            ne.Badge.SetResourceReference(Border.BackgroundProperty, "Accent");
+            ne.BadgeText = K.T("", K.FsCaption, "OnGradient", FontWeights.Bold); ne.BadgeText.HorizontalAlignment = HorizontalAlignment.Center;
+            ne.Badge = new Border { CornerRadius = new CornerRadius(9), MinWidth = 20, Height = 18, Padding = new Thickness(6, 0, 6, 0), Child = ne.BadgeText, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+            ne.Badge.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
             Grid.SetColumn(ne.Badge, 3); cg.Children.Add(ne.Badge);
 
             ne.Button = new RadioButton { GroupName = "nav", Content = cg, Margin = new Thickness(0, 0, 0, 2) };
+            ne.Button.Checked += (o, e) => MarkNav(entry0, true);
+            ne.Button.Unchecked += (o, e) => MarkNav(entry0, false);
             ne.Button.SetResourceReference(StyleProperty, "Nav");
             System.Windows.Automation.AutomationProperties.SetName(ne.Button, ne.Title);
             var entry = ne;
@@ -630,7 +647,7 @@ namespace OpenPeriph
                 if (last != e.Group)
                 {
                     var cap = K.Caption(GroupTitle(e.Group));
-                    cap.Margin = new Thickness(K.S3, last == null ? 0 : K.S4, 0, K.S2);
+                    cap.Margin = new Thickness(K.S3 + 2, last == null ? 0 : K.S4 + K.S1, 0, K.S2);
                     navPanel.Children.Add(cap);
                     last = e.Group;
                 }
@@ -668,6 +685,7 @@ namespace OpenPeriph
                 ne.Dot.SetResourceReference(Shape.FillProperty, key);
                 ne.Dot.Visibility = Visibility.Visible;
                 ne.Info.Text = p.NavBattery ?? "";
+                ne.Info.Visibility = string.IsNullOrEmpty(ne.Info.Text) ? Visibility.Collapsed : Visibility.Visible;
                 ne.Badge.Visibility = Visibility.Collapsed;
                 // low battery is visible from every page, not only in the device's own header
                 int pct;
@@ -689,6 +707,7 @@ namespace OpenPeriph
             {
                 ne.Dot.Visibility = Visibility.Collapsed;
                 ne.Info.Text = "";
+                ne.Info.Visibility = Visibility.Collapsed;   // an empty column must not take label room (compact rail)
                 string b = p != null ? p.NavBattery : null;
                 ne.Badge.Visibility = string.IsNullOrEmpty(b) ? Visibility.Collapsed : Visibility.Visible;
                 ne.BadgeText.Text = b ?? "";
@@ -782,15 +801,15 @@ namespace OpenPeriph
             back.MouseLeftButtonDown += (o, e) => HideConfirm();
             overlay.Children.Add(back);
             var sp = new StackPanel();
-            cTitle = K.T("", 18, "Text", FontWeights.SemiBold);
+            cTitle = K.T("", 20, "Text", FontWeights.Bold); cTitle.FontFamily = UiTheme.DisplayFont;
             cBody = K.T("", K.FsBody, "TextDim"); cBody.Margin = new Thickness(0, K.S3, 0, K.S6); cBody.LineHeight = 20;
             var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             var cancel = K.Btn("Cancel", null, (o, e) => HideConfirm()); cancel.MinWidth = 96; cancel.Margin = new Thickness(0, 0, K.S2, 0);
             cOk = K.Btn("OK", "AccentBtn", (o, e) => { var a = confirmAction; HideConfirm(); if (a != null) a(); }); cOk.MinWidth = 112;
             btns.Children.Add(cancel); btns.Children.Add(cOk);
             sp.Children.Add(cTitle); sp.Children.Add(cBody); sp.Children.Add(btns);
-            var card = new Border { Width = 480, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(K.S6), Child = sp, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            card.SetResourceReference(Border.BackgroundProperty, "Card");
+            var card = new Border { Width = 480, CornerRadius = new CornerRadius(20), BorderThickness = new Thickness(1), Padding = new Thickness(K.S6 + K.S1), Child = sp, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            card.SetResourceReference(Border.BackgroundProperty, "Raised");
             card.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
             KeyboardNavigation.SetTabNavigation(card, KeyboardNavigationMode.Cycle);
             overlay.Children.Add(card);

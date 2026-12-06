@@ -17,7 +17,7 @@
 using System;
 using System.Linq;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class LogitechHeadset : HcHeadset
     {

@@ -1,11 +1,11 @@
-// Audio\CoreAudio.cs - shared Windows Core Audio interop for OpenPeriph (C# 5, no extra assembly references).
+// Audio\CoreAudio.cs - shared Windows Core Audio interop for Perifericious (C# 5, no extra assembly references).
 //
 // What is here
 //   - [ComImport] declarations of the Core Audio interfaces (MMDevice API, endpoint volume, metering, session policy),
 //     IPropertyStore + PROPVARIANT/PROPERTYKEY handling and the common PKEY_* values.
 //   - IPolicyConfig (undocumented, default-endpoint switch) - see the note on that interface.
 //   - CoreAudio: small helpers (enumerator, Activate, property reads, Release, HRESULT -> DeviceException).
-//   - MtaWorker: a serial worker thread in the multithreaded apartment. All Core Audio calls in OpenPeriph run on one.
+//   - MtaWorker: a serial worker thread in the multithreaded apartment. All Core Audio calls in Perifericious run on one.
 //
 // Vtable order
 //   Every interface below lists its methods in exactly the order of the Windows SDK header (10.0.26100.0) named in its
@@ -29,7 +29,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     // ---------------------------------------------------------------- enums / structs (mmdeviceapi.h, audiosessiontypes.h, audiopolicy.h)
 
@@ -402,7 +402,7 @@ namespace OpenPeriph
     ///     GetPropertyValue, SetPropertyValue, SetDefaultEndpoint, SetEndpointVisibility);
     ///   - SoundSwitch, SoundSwitch.Audio.Manager/Interop/Interface/Policy/IPolicyConfig.cs (POLICY_CONFIG_IID, same 12 methods named);
     ///   - AudioDeviceCmdlets (frgnca) via its CoreAudioApi PolicyConfigClient.
-    /// Only SetDefaultEndpoint is used by OpenPeriph; the first eight slots are declared as placeholders so the vtable offset is right
+    /// Only SetDefaultEndpoint is used by Perifericious; the first eight slots are declared as placeholders so the vtable offset is right
     /// (SetDefaultEndpoint is slot 10 after IUnknown). Windows 10 TH1/TH2 (1507/1511) used other IIDs; the cast then fails with
     /// InvalidCastException and the caller reports "not supported".
     /// </summary>

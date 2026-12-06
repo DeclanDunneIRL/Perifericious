@@ -1,12 +1,19 @@
 // Eq.cs - host-side EQ + volume boost for ANY Windows playback device, through Equalizer APO (open-source system-wide APO,
-// GPL-2.0+, https://sourceforge.net/projects/equalizerapo/). OpenPeriph never installs or runs it; it only writes text files
+// GPL-2.0+, https://sourceforge.net/projects/equalizerapo/). Perifericious never installs or runs it; it only writes text files
 // into APO's config folder (writable by Users: Setup.nsi grants (S-1-5-32-545) FullAccess on $INSTDIR\config) and reads the
 // registry read-only. Full notes and citations: docs\Eq.md.
 //
-// Files OpenPeriph owns (everything else in the config folder is the user's and is never changed):
-//   config.txt            + ONE line "Include: openperiph.txt" (appended once; the only line we ever add to it)
-//   openperiph.txt        index: one "Include: openperiph\<stem>.txt" per device (regenerated from the folder)
-//   openperiph\<stem>.txt one file per device: comments, "Device: ...", "Preamp: ...", "GraphicEQ: ...", "Filter: ..." lines
+// Files Perifericious owns (everything else in the config folder is the user's and is never changed):
+//   config.txt               + ONE line "Include: perifericious.txt" (appended once; the only line we ever add to it)
+//   perifericious.txt        index: one "Include: perifericious\<stem>.txt" per device (regenerated from the folder)
+//   perifericious\<stem>.txt one file per device: comments, "Device: ...", "Preamp: ...", "GraphicEQ: ...", "Filter: ..." lines
+//
+// Older layouts (the app was called OpenPeriph before 0.3) are still read, and moved on the next write (MigrateOld):
+//   0.2: "Include: openperiph.txt" + openperiph.txt (index, "# OpenPeriph EQ index" header) + openperiph\<stem>.txt.
+//        The device files are copied to perifericious\, the index is rebuilt, the Include line is swapped IN PLACE (same
+//        position, same line ending; one atomic replace of config.txt), then the old files are deleted.
+//   0.1: openperiph.txt holding one EQ itself, plus openperiph-<slug>.txt files with their own Include lines.
+// RemoveAll takes out every one of these too, so config.txt goes back to the user's bytes whichever version wrote it.
 //
 // APO facts this relies on (Equalizer APO source, mirror github.com/mirror/equalizerapo @ 53d885f7, = SourceForge trunk 1.4):
 //   - FilterEngine.cpp: config.txt in HKLM\SOFTWARE\EqualizerAPO "ConfigPath"; lines are "Key: value" (key trimmed, case-
@@ -36,7 +43,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>Parametric band type, written as Equalizer APO's PK / LSC / HSC (center-frequency shelves with Q).</summary>
     public enum EqFilterType { Peak, LowShelf, HighShelf }
@@ -63,7 +70,7 @@ namespace OpenPeriph
         public override string ToString() { return Code(Type) + " " + FreqHz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz " + GainDb.ToString("0.##", CultureInfo.InvariantCulture) + " dB Q " + Q.ToString("0.###", CultureInfo.InvariantCulture); }
     }
 
-    /// <summary>What OpenPeriph applies to one output device: 10 graphic gains, optional parametric bands, Boost, preset label.</summary>
+    /// <summary>What Perifericious applies to one output device: 10 graphic gains, optional parametric bands, Boost, preset label.</summary>
     public sealed class EqSettings
     {
         public double[] Gains = new double[10];          // dB at EqualizerApo.Bands
@@ -228,12 +235,12 @@ namespace OpenPeriph
         /// <summary>Legacy default device name (VOID WIRELESS v2 pack). Name targets are Device: patterns, see MatchDevice.</summary>
         public const string DeviceName = "CORSAIR VOID WIRELESS v2";
         /// <summary>Our single include file in APO's config folder (the index).</summary>
-        public const string FileName = "openperiph.txt";
-        public const string FolderName = "openperiph";
-        public const string IncludeLine = "Include: openperiph.txt";
+        public const string FileName = "perifericious.txt";
+        public const string FolderName = "perifericious";
+        public const string IncludeLine = "Include: perifericious.txt";
         public const string DownloadUrl = "https://sourceforge.net/projects/equalizerapo/";
         public const string BoostWarning = "Boost makes everything louder and can distort. High volume can damage your hearing: start at 0 dB and raise slowly.";
-        public const string NoLimiterNote = "No limiter: Equalizer APO has no built-in limiter and ships no plugin for one, so OpenPeriph does not offer one.";
+        public const string NoLimiterNote = "No limiter: Equalizer APO has no built-in limiter and ships no plugin for one, so Perifericious does not offer one.";
         // Equalizer APO CLSIDs (helpers/RegistryHelper.h)
         public const string PreMixClsid = "{EACD2258-FCAC-4FF4-B36D-419E924A6D79}";
         public const string PostMixClsid = "{EC1CC9CE-FAED-4822-828A-82A81A6F018F}";
@@ -244,8 +251,15 @@ namespace OpenPeriph
         const string PropDisableEnh = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
         static readonly string[] FxSlots = { ",1", ",2", ",5", ",6", ",7" };   // LFX GFX SFX MFX EFX
         const string FxPrefix = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
-        const string Header = "# OpenPeriph EQ - generated file, changes here are overwritten";
-        const string IndexHeader = "# OpenPeriph EQ index - generated file, changes here are overwritten";
+        const string Header = "# Perifericious EQ - generated file, changes here are overwritten";
+        const string IndexHeader = "# Perifericious EQ index - generated file, changes here are overwritten";
+        const string Marker = "Perifericious";   // in every file we write: a perifericious.txt without it is not ours
+        // The 0.1/0.2 names (the app was called OpenPeriph). Only read, migrated on the next write, removed by RemoveAll.
+        internal const string OldFileName = "openperiph.txt";
+        internal const string OldFolderName = "openperiph";
+        const string OldHeader = "# OpenPeriph EQ - generated file, changes here are overwritten";
+        const string OldIndexHeader = "# OpenPeriph EQ index - generated file, changes here are overwritten";
+        const string OldMarker = "OpenPeriph";   // matched ignoring case (0.1's voidctl.ps1 wrote "openperiph")
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);   // APO reads UTF-8; a BOM would break the first key
 
@@ -277,7 +291,7 @@ namespace OpenPeriph
         public static bool IsInstalled { get { return ConfigDir != null; } }
 
         /// <summary>APO's Configurator ("Device Selector" since 1.3: DeviceSelector.exe; older: Configurator.exe), or null.
-        /// For display only - OpenPeriph never starts it (it needs admin rights).</summary>
+        /// For display only - Perifericious never starts it (it needs admin rights).</summary>
         public static string ConfiguratorPath
         {
             get
@@ -457,7 +471,7 @@ namespace OpenPeriph
             return false;
         }
 
-        /// <summary>The "Device:" value OpenPeriph writes for an endpoint: APO's own device string (connection, device, GUID),
+        /// <summary>The "Device:" value Perifericious writes for an endpoint: APO's own device string (connection, device, GUID),
         /// with ';' and control characters turned into spaces (still matches: every word is a substring of the original).</summary>
         public static string DevicePatternFor(ApoEndpoint e) { return CleanPattern(e.DeviceString); }
 
@@ -603,7 +617,7 @@ namespace OpenPeriph
             return dir;
         }
 
-        /// <summary>Writes the EQ + Boost for one playback endpoint. Replaces any other OpenPeriph file aimed at the same device.</summary>
+        /// <summary>Writes the EQ + Boost for one playback endpoint. Replaces any other Perifericious file aimed at the same device.</summary>
         public static void Apply(EqSettings settings, ApoEndpoint endpoint)
         {
             if (endpoint == null) throw new ArgumentNullException("endpoint");
@@ -611,7 +625,7 @@ namespace OpenPeriph
             Write(dir, StemFor(endpoint), DevicePatternFor(endpoint), settings, ListOutputs(true));
         }
 
-        /// <summary>What OpenPeriph applied to this endpoint (its own file, else a name-target file that matches it), or null.</summary>
+        /// <summary>What Perifericious applied to this endpoint (its own file, else a name-target file that matches it), or null.</summary>
         public static EqSettings Read(ApoEndpoint endpoint)
         {
             var dir = ConfigDir;
@@ -621,9 +635,10 @@ namespace OpenPeriph
         internal static EqSettings Read(string configDir, ApoEndpoint endpoint)
         {
             string pat;
-            var own = ReadFile(Path.Combine(configDir, FileFor(endpoint)), out pat);
+            var own = ReadFile(Path.Combine(configDir, FileFor(endpoint)), out pat)
+                   ?? ReadFile(Path.Combine(configDir, OldFolderName, StemFor(endpoint) + ".txt"), out pat);   // 0.2, until the next write
             if (own != null) return own;
-            foreach (var f in DeviceFiles(configDir))
+            foreach (var f in DeviceFiles(configDir).Concat(OldDeviceFiles(configDir)))
             {
                 var s = ReadFile(f, out pat);
                 if (s != null && pat != null && MatchDevice(endpoint.DeviceString, pat)) return s;
@@ -631,7 +646,7 @@ namespace OpenPeriph
             return null;
         }
 
-        /// <summary>Stops OpenPeriph's EQ/Boost on this endpoint (deletes its file; the include stays and is harmless).</summary>
+        /// <summary>Stops Perifericious's EQ/Boost on this endpoint (deletes its file; the include stays and is harmless).</summary>
         public static void Remove(ApoEndpoint endpoint)
         {
             var dir = ConfigDir;
@@ -657,9 +672,10 @@ namespace OpenPeriph
         {
             if (string.IsNullOrEmpty(device)) device = DeviceName;
             string pat;
-            var s = ReadFile(Path.Combine(configDir, FileFor(device)), out pat);
+            var s = ReadFile(Path.Combine(configDir, FileFor(device)), out pat)
+                 ?? ReadFile(Path.Combine(configDir, OldFolderName, StemFor(device) + ".txt"), out pat);   // 0.2, until the next write
             if (s != null) return s;
-            foreach (var legacy in LegacyFiles(configDir))      // pre-0.2 layout, until the next write migrates it
+            foreach (var legacy in LegacyFiles(configDir))      // 0.1 layout, until the next write migrates it
             {
                 s = ReadFile(legacy, out pat);
                 if (s != null && pat != null && pat.Equals(CleanPattern(device), StringComparison.OrdinalIgnoreCase)) return s;
@@ -733,11 +749,11 @@ namespace OpenPeriph
                 CheckIndexIsOurs(configDir);
                 try
                 {
-                    MigrateLegacy(configDir);
+                    MigrateOld(configDir);
                     var folder = Path.Combine(configDir, FolderName);
                     Directory.CreateDirectory(folder);
                     var target = Path.Combine(folder, stem + ".txt");
-                    // one OpenPeriph EQ per device: drop (or narrow) our other files that aim at the same device
+                    // one Perifericious EQ per device: drop (or narrow) our other files that aim at the same device
                     foreach (var f in DeviceFiles(configDir))
                     {
                         if (string.Equals(f, target, StringComparison.OrdinalIgnoreCase)) continue;
@@ -781,7 +797,7 @@ namespace OpenPeriph
 
         internal static void RemoveMatching(string configDir, string deviceString) { RemoveMatching(configDir, deviceString, null); }
 
-        /// <summary>Stops every OpenPeriph file that reaches this endpoint. A name-target file that also serves other known
+        /// <summary>Stops every Perifericious file that reaches this endpoint. A name-target file that also serves other known
         /// endpoints is narrowed (they get their own per-GUID copy) instead of being taken from them too.</summary>
         internal static void RemoveMatching(string configDir, string deviceString, IList<ApoEndpoint> known)
         {
@@ -789,6 +805,7 @@ namespace OpenPeriph
             {
                 try
                 {
+                    MigrateOld(configDir);
                     bool changed = false;
                     foreach (var f in DeviceFiles(configDir))
                     {
@@ -811,6 +828,7 @@ namespace OpenPeriph
             {
                 try
                 {
+                    MigrateOld(configDir);
                     DeleteRetry(path);
                     if (File.Exists(Path.Combine(configDir, FileName))) WriteIndex(configDir);
                 }
@@ -849,8 +867,7 @@ namespace OpenPeriph
             var path = Path.Combine(configDir, FileName);
             string old = null;
             try { if (File.Exists(path)) old = File.ReadAllText(path, Utf8); } catch { }
-            if (old != null && !old.Contains("OpenPeriph"))
-                throw new DeviceException("Equalizer APO's config folder already has an openperiph.txt that OpenPeriph did not write. Rename it, then try again.");
+            if (old != null && !old.Contains(Marker)) throw ForeignIndex();
         }
 
         static void WriteIndex(string configDir)
@@ -861,7 +878,7 @@ namespace OpenPeriph
             {
                 var old = File.ReadAllText(path, Utf8);
                 if (old == text) return;
-                if (!old.Contains("OpenPeriph")) throw new DeviceException("Equalizer APO's config folder already has an openperiph.txt that OpenPeriph did not write. Rename it, then try again.");
+                if (!old.Contains(Marker)) throw ForeignIndex();
             }
             WriteAtomic(path, text);
         }
@@ -906,16 +923,26 @@ namespace OpenPeriph
 
         // ---- config.txt: our one line
 
-        static bool IsOurInclude(string line)
+        static bool IsIncludeOf(string line, string file)
         {
             var l = line.Trim();
             if (!l.StartsWith("Include:", StringComparison.Ordinal)) return false;
-            return l.Substring(8).Trim().Equals(FileName, StringComparison.OrdinalIgnoreCase);
+            return l.Substring(8).Trim().Equals(file, StringComparison.OrdinalIgnoreCase);
         }
+
+        static bool IsOurInclude(string line) { return IsIncludeOf(line, FileName); }
+
+        /// <summary>The 0.2 line "Include: openperiph.txt" (also how 0.1 included its single file).</summary>
+        static bool IsOldInclude(string line) { return IsIncludeOf(line, OldFileName); }
 
         static readonly Regex LegacyIncludeRx = new Regex(@"^\s*Include:\s*(openperiph-[a-z0-9-]+\.txt)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-        /// <summary>Appends "Include: openperiph.txt" to config.txt once (byte-exact otherwise; creates config.txt if missing).</summary>
+        static DeviceException ForeignIndex()
+        {
+            return new DeviceException("Equalizer APO's config folder already has a " + FileName + " that Perifericious did not write. Rename it, then try again.");
+        }
+
+        /// <summary>Appends "Include: perifericious.txt" to config.txt once (byte-exact otherwise; creates config.txt if missing).</summary>
         internal static void EnsureInclude(string configDir)
         {
             lock (WriteLock)
@@ -954,20 +981,24 @@ namespace OpenPeriph
             WriteAtomic(Path.Combine(folder, StateFile), state + "\r\n");
         }
 
-        static string LoadState(string configDir)
+        static string LoadState(string configDir) { return LoadState(configDir, FolderName); }
+
+        static string LoadState(string configDir, string folderName)
         {
-            try { var p = Path.Combine(configDir, FolderName, StateFile); return File.Exists(p) ? File.ReadAllText(p, Utf8).Trim() : null; }
+            try { var p = Path.Combine(configDir, folderName, StateFile); return File.Exists(p) ? File.ReadAllText(p, Utf8).Trim() : null; }
             catch { return null; }
         }
 
         /// <summary>Removes our Include line(s) and undoes what EnsureInclude added with them: the newline it put after the
-        /// user's last line, or config.txt itself if OpenPeriph created it and nothing else is in it now.</summary>
-        static void RemoveOurInclude(string main, string state)
+        /// user's last line, or config.txt itself if Perifericious (or OpenPeriph) created it and nothing else is in it now.
+        /// oldOurs: the 0.2 "Include: openperiph.txt" line is ours too (no foreign openperiph.txt next to it).</summary>
+        static void RemoveOurInclude(string main, string state, bool oldOurs)
         {
             if (!File.Exists(main)) return;
+            Func<string, bool> ours = l => IsOurInclude(l) || (oldOurs && IsOldInclude(l));
             var segs = SplitLines(File.ReadAllBytes(main));
-            bool ourLast = segs.Count > 0 && IsOurInclude(Ascii(segs[segs.Count - 1]));
-            if (!RemoveLines(main, l => IsOurInclude(l) || LegacyIncludeRx.IsMatch(l.TrimEnd('\r', '\n')))) return;
+            bool ourLast = segs.Count > 0 && ours(Ascii(segs[segs.Count - 1]));
+            if (!RemoveLines(main, l => ours(l) || LegacyIncludeRx.IsMatch(l.TrimEnd('\r', '\n')))) return;
             if (state == StateCreated)
             {
                 if (new FileInfo(main).Length == 0) DeleteRetry(main);
@@ -976,12 +1007,7 @@ namespace OpenPeriph
             {
                 var b = File.ReadAllBytes(main);
                 if (b.Length >= 2 && b[b.Length - 2] == (byte)'\r' && b[b.Length - 1] == (byte)'\n')
-                {
-                    var tmp = main + ".openperiph.tmp";
-                    File.WriteAllBytes(tmp, Sub(b, 0, b.Length - 2));
-                    try { Retry(() => File.Replace(tmp, main, null)); }
-                    catch { try { File.Delete(tmp); } catch { } throw; }
-                }
+                    ReplaceBytes(main, Sub(b, 0, b.Length - 2));
             }
         }
 
@@ -998,61 +1024,171 @@ namespace OpenPeriph
 
         static byte[] Sub(byte[] b, int st, int n) { var r = new byte[n]; Buffer.BlockCopy(b, st, r, 0, n); return r; }
 
-        /// <summary>Removes config.txt lines matching pred, leaving every other byte as it was. True if something changed.</summary>
-        static bool RemoveLines(string main, Func<string, bool> pred)
+        /// <summary>The line ending of one SplitLines segment ("\r\n", "\n" or "" for a last line without one).</summary>
+        static string LineEnd(byte[] seg)
+        {
+            int n = seg.Length;
+            if (n >= 2 && seg[n - 2] == (byte)'\r' && seg[n - 1] == (byte)'\n') return "\r\n";
+            return n >= 1 && seg[n - 1] == (byte)'\n' ? "\n" : "";
+        }
+
+        /// <summary>Replaces config.txt with these bytes in one step (temp file + File.Replace, retried).</summary>
+        static void ReplaceBytes(string main, byte[] bytes)
+        {
+            var tmp = main + ".perifericious.tmp";
+            try
+            {
+                Retry(() => File.WriteAllBytes(tmp, bytes));
+                Retry(() => File.Replace(tmp, main, null));
+            }
+            catch { try { File.Delete(tmp); } catch { } throw; }
+        }
+
+        /// <summary>Rewrites config.txt line by line (map returns the new bytes for a line, or null to drop it), leaving
+        /// every other byte as it was. True if something changed.</summary>
+        static bool RewriteLines(string main, Func<byte[], byte[]> map)
         {
             if (!File.Exists(main)) return false;
             var segs = SplitLines(File.ReadAllBytes(main));
-            var keep = segs.Where(s => !pred(Ascii(s))).ToList();
-            if (keep.Count == segs.Count) return false;
-            var tmp = main + ".openperiph.tmp";
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
-                foreach (var s in keep) fs.Write(s, 0, s.Length);
-            try { Retry(() => File.Replace(tmp, main, null)); }
-            catch { try { File.Delete(tmp); } catch { } throw; }
+            var outp = new MemoryStream();
+            bool changed = false;
+            foreach (var s in segs)
+            {
+                var n = map(s);
+                if (n != s) changed = true;
+                if (n != null) outp.Write(n, 0, n.Length);
+            }
+            if (!changed) return false;
+            ReplaceBytes(main, outp.ToArray());
             return true;
         }
 
+        /// <summary>Removes config.txt lines matching pred, leaving every other byte as it was. True if something changed.</summary>
+        static bool RemoveLines(string main, Func<string, bool> pred)
+        {
+            return RewriteLines(main, s => pred(Ascii(s)) ? null : s);
+        }
+
+        // ---- the 0.1 / 0.2 (OpenPeriph) layouts
+
+        static bool HasOldMarker(string text) { return text != null && text.IndexOf(OldMarker, StringComparison.OrdinalIgnoreCase) >= 0; }
+
+        static string ReadText(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllText(path, Utf8) : null; }
+            catch { return null; }
+        }
+
+        /// <summary>openperiph.txt is ours (or absent): written by OpenPeriph 0.1/0.2. A foreign one, and its Include line, are
+        /// never touched.</summary>
+        static bool OldIndexIsOurs(string configDir)
+        {
+            var p = Path.Combine(configDir, OldFileName);
+            return !File.Exists(p) || HasOldMarker(ReadText(p));
+        }
+
+        /// <summary>0.2 device files: openperiph\*.txt that start with the 0.2 header.</summary>
+        internal static List<string> OldDeviceFiles(string configDir)
+        {
+            var folder = Path.Combine(configDir, OldFolderName);
+            try
+            {
+                if (!Directory.Exists(folder)) return new List<string>();
+                return Directory.GetFiles(folder, "*.txt").Where(f => !f.EndsWith(".tmp.txt", StringComparison.OrdinalIgnoreCase))
+                    .Where(f => { var t = ReadText(f); return t != null && t.StartsWith(OldHeader, StringComparison.Ordinal); })
+                    .OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).ToList();
+            }
+            catch { return new List<string>(); }
+        }
+
+        /// <summary>0.1 files: openperiph.txt holding one EQ itself (not the 0.2 index), and openperiph-slug.txt.</summary>
         static IEnumerable<string> LegacyFiles(string configDir)
         {
             var l = new List<string>();
             try
             {
-                var idx = Path.Combine(configDir, FileName);
-                if (File.Exists(idx)) { var x = File.ReadAllText(idx, Utf8); if (!x.StartsWith(IndexHeader, StringComparison.Ordinal) && x.Contains("OpenPeriph")) l.Add(idx); }
+                var idx = Path.Combine(configDir, OldFileName);
+                var x = ReadText(idx);
+                if (x != null && !x.StartsWith(OldIndexHeader, StringComparison.Ordinal) && HasOldMarker(x)) l.Add(idx);
                 l.AddRange(Directory.GetFiles(configDir, "openperiph-*.txt").OrderBy(f => f, StringComparer.Ordinal));
             }
             catch { }
             return l;
         }
 
-        /// <summary>Moves the pre-0.2 layout (openperiph.txt holding the VOID EQ itself; openperiph-slug.txt with their own
-        /// Include lines in config.txt) into the per-device folder, and removes those old Include lines (ours).</summary>
-        internal static void MigrateLegacy(string configDir)
+        /// <summary>Moves the 0.1 and 0.2 (OpenPeriph) layouts to the current one, so APO goes straight from the old files to
+        /// the new ones: 1. every old EQ is copied into perifericious\ (a file already there wins) and the 0.2 config-state
+        /// with it; 2. the index is rebuilt; 3. "Include: openperiph.txt" in config.txt becomes "Include: perifericious.txt"
+        /// in the same place with the same line ending (one atomic replace; dropped if ours is already there) and 0.1's
+        /// "Include: openperiph-slug.txt" lines go; 4. the old files are deleted. A foreign openperiph.txt is left alone.
+        /// Runs under WriteLock before every write or remove; a no-op once nothing old is left.</summary>
+        internal static void MigrateOld(string configDir)
         {
-            lock (WriteLock) MigrateLegacyLocked(configDir);
+            lock (WriteLock) MigrateOldLocked(configDir);
         }
 
-        static void MigrateLegacyLocked(string configDir)
+        static void MigrateOldLocked(string configDir)
         {
-            foreach (var f in LegacyFiles(configDir).ToList())
+            var main = Path.Combine(configDir, "config.txt");
+            var oldIdx = Path.Combine(configDir, OldFileName);
+            var oldFolder = Path.Combine(configDir, OldFolderName);
+            var oldState = Path.Combine(oldFolder, StateFile);
+            bool oldOurs = OldIndexIsOurs(configDir);
+            var old02 = OldDeviceFiles(configDir);
+            var old01 = LegacyFiles(configDir).ToList();
+            bool oldIncluded = oldOurs && File.Exists(main) && SplitLines(File.ReadAllBytes(main)).Any(seg => IsOldInclude(Ascii(seg)));
+            bool legacyIncluded = File.Exists(main) && SplitLines(File.ReadAllBytes(main)).Any(seg => LegacyIncludeRx.IsMatch(Ascii(seg).TrimEnd('\r', '\n')));
+            if (old02.Count == 0 && old01.Count == 0 && !File.Exists(oldState) && !oldIncluded && !legacyIncluded && !(oldOurs && File.Exists(oldIdx)))
+                return;
+
+            // 1. copy. When the new layout already has a file for the device, the newer of the two wins (an old tool such as
+            // voidctl may have rewritten the old file after the app's last change). Only files that were moved (or are older
+            // than the new copy) are deleted in step 4: a file that cannot be read stays where it is.
+            var folder = Path.Combine(configDir, FolderName);
+            var moved = new List<string>();
+            foreach (var f in old02.Concat(old01))
             {
                 string pat;
                 var s = ReadFile(f, out pat);
-                if (s != null && pat != null)
-                {
-                    var folder = Path.Combine(configDir, FolderName);
-                    Directory.CreateDirectory(folder);
-                    var dst = Path.Combine(folder, StemFor(pat) + ".txt");
-                    if (!File.Exists(dst)) WriteAtomic(dst, BuildDeviceFile(pat, s));
-                }
-                if (Path.GetFileName(f).Equals(FileName, StringComparison.OrdinalIgnoreCase)) WriteIndex(configDir);
-                else DeleteRetry(f);
+                if (s == null || pat == null) continue;
+                Directory.CreateDirectory(folder);
+                var stem = old02.Contains(f) ? Path.GetFileNameWithoutExtension(f) : StemFor(pat);
+                var dst = Path.Combine(folder, stem + ".txt");
+                if (!File.Exists(dst) || File.GetLastWriteTimeUtc(f) > File.GetLastWriteTimeUtc(dst)) WriteAtomic(dst, BuildDeviceFile(pat, s));
+                moved.Add(f);
             }
-            RemoveLines(Path.Combine(configDir, "config.txt"), l => LegacyIncludeRx.IsMatch(l.TrimEnd('\r', '\n')));
+            var st = LoadState(configDir, OldFolderName);
+            if (st != null && LoadState(configDir) == null) SaveState(configDir, st);
+            // 2. index (also when the folder is still empty: the Include below must find it)
+            if (oldIncluded || Directory.Exists(folder)) WriteIndex(configDir);
+            // 3. config.txt
+            if (oldIncluded || legacyIncluded)
+            {
+                bool haveOurs = SplitLines(File.ReadAllBytes(main)).Any(seg => IsOurInclude(Ascii(seg)));
+                RewriteLines(main, seg =>
+                {
+                    var l = Ascii(seg);
+                    if (LegacyIncludeRx.IsMatch(l.TrimEnd('\r', '\n'))) return null;
+                    if (!oldIncluded || !IsOldInclude(l)) return seg;
+                    if (haveOurs) return null;
+                    haveOurs = true;
+                    return Encoding.ASCII.GetBytes(IncludeLine + LineEnd(seg));
+                });
+            }
+            // 4. delete (only what OpenPeriph wrote, and only what was moved above)
+            foreach (var f in old02) if (moved.Contains(f)) DeleteRetry(f);
+            DeleteRetry(oldState);
+            if (Directory.Exists(oldFolder))
+            {
+                foreach (var f in Directory.GetFiles(oldFolder, "*.tmp")) DeleteRetry(f);   // its own half-written temp files
+                if (!Directory.EnumerateFileSystemEntries(oldFolder).Any()) Directory.Delete(oldFolder);
+            }
+            foreach (var f in old01) if (moved.Contains(f)) DeleteRetry(f);
+            if (oldOurs) DeleteRetry(oldIdx);
         }
 
-        /// <summary>Takes OpenPeriph out of Equalizer APO completely: deletes our files and our Include line.</summary>
+        /// <summary>Takes Perifericious out of Equalizer APO completely: deletes our files and our Include line, and those of
+        /// the 0.1/0.2 (OpenPeriph) layouts.</summary>
         public static void RemoveAll()
         {
             var dir = ConfigDir;
@@ -1065,14 +1201,21 @@ namespace OpenPeriph
             {
                 try
                 {
-                    var state = LoadState(configDir);
+                    var state = LoadState(configDir) ?? LoadState(configDir, OldFolderName);
+                    bool oldOurs = OldIndexIsOurs(configDir);
                     foreach (var f in DeviceFiles(configDir)) DeleteRetry(f);
                     var folder = Path.Combine(configDir, FolderName);
                     DeleteRetry(Path.Combine(folder, StateFile));
                     if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+                    foreach (var f in OldDeviceFiles(configDir)) DeleteRetry(f);
+                    var oldFolder = Path.Combine(configDir, OldFolderName);
+                    DeleteRetry(Path.Combine(oldFolder, StateFile));
+                    if (Directory.Exists(oldFolder) && !Directory.EnumerateFileSystemEntries(oldFolder).Any()) Directory.Delete(oldFolder);
                     foreach (var f in LegacyFiles(configDir)) DeleteRetry(f);
-                    DeleteRetry(Path.Combine(configDir, FileName));
-                    RemoveOurInclude(Path.Combine(configDir, "config.txt"), state);
+                    var idx = Path.Combine(configDir, FileName);
+                    if (File.Exists(idx) && (ReadText(idx) ?? "").Contains(Marker)) DeleteRetry(idx);
+                    if (oldOurs) DeleteRetry(Path.Combine(configDir, OldFileName));
+                    RemoveOurInclude(Path.Combine(configDir, "config.txt"), state, oldOurs);
                 }
                 catch (UnauthorizedAccessException) { throw new DeviceException("No permission to change Equalizer APO's config folder (" + configDir + ")."); }
                 catch (IOException e) { throw new DeviceException("Could not remove the EQ files: " + e.Message); }
@@ -1106,7 +1249,7 @@ namespace OpenPeriph
                 if (c < 0 || l.StartsWith("#")) continue;
                 string key = l.Substring(0, c).Trim(), val = l.Substring(c + 1).Trim();
                 if (key == "Device") gate = val.Equals("all", StringComparison.OrdinalIgnoreCase) ? null : val;
-                else if (IsOurInclude(l)) { r.Included = true; r.GatedByDevice = gate; break; }
+                else if (IsOurInclude(l) || IsOldInclude(l)) { r.Included = true; r.GatedByDevice = gate; break; }
                 else if (key == "Preamp" && gate == null)
                 {
                     var m = Regex.Match(val.Replace(',', '.'), @"^([-+0-9.eE]+)\s*dB");
@@ -1115,14 +1258,14 @@ namespace OpenPeriph
                 }
             }
             if (r.GatedByDevice != null)
-                r.Notes.Add("Equalizer APO's config.txt has \"Device: " + r.GatedByDevice + "\" above OpenPeriph's Include line, so OpenPeriph's EQ only reaches that device. Add \"Device: all\" above the Include line in config.txt to fix it.");
+                r.Notes.Add("Equalizer APO's config.txt has \"Device: " + r.GatedByDevice + "\" above Perifericious's Include line, so Perifericious's EQ only reaches that device. Add \"Device: all\" above the Include line in config.txt to fix it.");
             if (r.OtherPreampDb < 0)
                 r.Notes.Add("Your own Equalizer APO settings lower every device by " + Fmt(-r.OtherPreampDb) + " dB (\"Preamp:\" in config.txt), which cancels part of Boost.");
             return r;
         }
     }
 
-    /// <summary>The "Install Equalizer APO" guided flow. OpenPeriph never downloads or runs anything itself.</summary>
+    /// <summary>The "Install Equalizer APO" guided flow. Perifericious never downloads or runs anything itself.</summary>
     public static class ApoSetupGuide
     {
         public const string DownloadUrl = EqualizerApo.DownloadUrl;
@@ -1136,7 +1279,7 @@ namespace OpenPeriph
                 "Download Equalizer APO with the button below and install it.",
                 "In the window that opens at the end, tick " + d + " and press OK.",
                 "Restart Windows when the Configurator asks. Windows only loads the EQ at start-up.",
-                "Come back to OpenPeriph and press \"Check again\"."
+                "Come back to Perifericious and press \"Check again\"."
             };
         }
 

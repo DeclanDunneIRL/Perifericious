@@ -21,7 +21,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     abstract class UiCard
     {
@@ -60,11 +60,22 @@ namespace OpenPeriph
         /// <summary>"Custom..." button after a swatch row: shows/hides the colour-code box (codes are not for everyone).</summary>
         protected static Button CustomColorButton(Action toggle)
         {
-            var b = K.Btn("Custom...", "GhostBtn", (o, e) => toggle());
-            b.Margin = new Thickness(K.S1, 0, 0, K.S1); b.MinHeight = 28; b.Padding = new Thickness(8, 2, 8, 2);
+            var b = K.IconBtn(G.Add, "Custom", "GhostBtn", (o, e) => toggle());
+            b.Margin = new Thickness(K.S1, 0, 0, K.S1); b.MinHeight = 32; b.Padding = new Thickness(10, 2, 12, 2);
             b.VerticalAlignment = VerticalAlignment.Center;
             b.ToolTip = "Any color by its code (#RRGGBB)";
             return b;
+        }
+
+        /// <summary>Swatches in groups of five: one line when there is room, otherwise two even lines (never 9 + 1).</summary>
+        protected static void AddSwatchRows(WrapPanel pal, IList<RadioButton> swatches)
+        {
+            StackPanel g = null;
+            for (int i = 0; i < swatches.Count; i++)
+            {
+                if (i % 5 == 0) { g = new StackPanel { Orientation = Orientation.Horizontal }; pal.Children.Add(g); }
+                g.Children.Add(swatches[i]);
+            }
         }
 
         protected static string Number(int n)
@@ -128,7 +139,7 @@ namespace OpenPeriph
         readonly List<RadioButton> sideChips = new List<RadioButton>();
         readonly List<RadioButton> aoChips = new List<RadioButton>();
         TextBlock aoStatus, mixText;
-        int? sideSet, aoSet;   // what OpenPeriph set this session (shown when the device cannot report it)
+        int? sideSet, aoSet;   // what Perifericious set this session (shown when the device cannot report it)
 
         sealed class S { public Reading<int> Side, AutoOff, Mix; }
 
@@ -177,7 +188,6 @@ namespace OpenPeriph
                 foreach (int m in ao.AutoOffChoices ?? new int[0])
                 {
                     var c = K.Chip(m == 0 ? "Never" : m.ToString(CultureInfo.InvariantCulture), "autooff" + GetHashCode(), m);
-                    c.MinWidth = 40;
                     int mins = m;
                     c.Checked += (o, e) =>
                     {
@@ -194,10 +204,40 @@ namespace OpenPeriph
             if (mix != null)
             {
                 if (any) Panel.Children.Add(K.Divider());
-                mixText = K.T("", 13, "TextDim"); mixText.Margin = new Thickness(0, 5, 0, 0);
-                Panel.Children.Add(K.Row("Chat mix", "Set with the dial on the headset", mixText));
+                mixText = K.T("", K.FsSmall, "TextDim"); mixText.Margin = new Thickness(0, 2, 0, K.S1);
+                // spans the control column like the sliders above it (their value column stays empty here)
+                var mc = new StackPanel { Margin = new Thickness(0, 0, K.ValueCol, 0) };
+                mc.Children.Add(MixBar()); mc.Children.Add(mixText);
+                Panel.Children.Add(K.Row("Chat mix", "Set with the headset dial", mc));
             }
         }
+
+        /// <summary>Read-only balance between game and chat audio: a soft gradient track with a round marker (the dial is on
+        /// the headset, so nothing here can be dragged).</summary>
+        FrameworkElement MixBar()
+        {
+            var g = new Grid { MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 2, 0, 0), IsHitTestVisible = false };
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var game = K.T("Game", K.FsCaption, "TextFaint", FontWeights.SemiBold);
+            var chat = K.T("Chat", K.FsCaption, "TextFaint", FontWeights.SemiBold); chat.HorizontalAlignment = HorizontalAlignment.Right;
+            g.Children.Add(game); g.Children.Add(chat);
+            var bar = new Grid { Height = 18 };
+            mixLeft = new ColumnDefinition(); mixRight = new ColumnDefinition();
+            bar.ColumnDefinitions.Add(mixLeft); bar.ColumnDefinitions.Add(mixRight);
+            var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center };
+            track.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
+            Grid.SetColumnSpan(track, 2); bar.Children.Add(track);
+            mixMark = new Ellipse { Width = 16, Height = 16, StrokeThickness = 3, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-8, 0, 0, 0), Visibility = Visibility.Hidden };
+            mixMark.SetResourceReference(Shape.FillProperty, "ThumbFill");
+            mixMark.SetResourceReference(Shape.StrokeProperty, "AccentGradientD");
+            Grid.SetColumn(mixMark, 1); bar.Children.Add(mixMark);
+            Grid.SetRow(bar, 1); g.Children.Add(bar);
+            return g;
+        }
+
+        ColumnDefinition mixLeft, mixRight;
+        Ellipse mixMark;
 
         /// <summary>Percent per chip. 4 device levels (HeadsetControl SIDETONE_LEVELS {0,43,85,128} via mapSidetoneToDiscrete<4>,
         /// Thresh4, Nova Pro 0-3): 30 / 55 / 100 % land on level 1 / 2 / 3. Other counts: evenly spaced.</summary>
@@ -243,7 +283,7 @@ namespace OpenPeriph
                 if (dd < bestD) { bestD = dd; best = t; }
             }
             foreach (var c in sideChips) c.IsChecked = (int)c.Tag == best;
-            string tip = fromSession ? "Set by OpenPeriph - the " + KindWord + " can't report this setting" : null;
+            string tip = fromSession ? "Set by Perifericious - the " + KindWord + " can't report this setting" : null;
             if (slider != null) { sideVal.Text = v == 0 ? "Off" : v + "%"; sideVal.ToolTip = tip; }
             else foreach (var c in sideChips) c.ToolTip = (int)c.Tag == best ? tip : null;
             K.SetStatus(sideStatus, null, null);
@@ -272,15 +312,18 @@ namespace OpenPeriph
                 bool shown = v.HasValue && aoChips.Any(c => (int)c.Tag == v.Value);
                 if (shown) K.SetStatus(aoStatus, null, null);
                 else if (!s.AutoOff.Known) K.SetStatus(aoStatus, "Not reported - pick one", Why(s.AutoOff.Why, "the auto power-off setting"));
-                else K.SetStatus(aoStatus, "Set to " + s.AutoOff.Value + " min on the " + KindWord, "A value OpenPeriph doesn't offer");
+                else K.SetStatus(aoStatus, "Set to " + s.AutoOff.Value + " min on the " + KindWord, "A value Perifericious doesn't offer");
                 if (!s.AutoOff.Known && aoSet.HasValue)
-                    foreach (var c in aoChips) if ((int)c.Tag == aoSet.Value) c.ToolTip = "Set by OpenPeriph - the " + KindWord + " can't report this setting";
+                    foreach (var c in aoChips) if ((int)c.Tag == aoSet.Value) c.ToolTip = "Set by Perifericious - the " + KindWord + " can't report this setting";
             }
             if (mix != null)
             {
-                if (!s.Mix.Known) { MarkUnknown(mixText, s.Mix.Why, "the chat mix"); return; }
+                if (!s.Mix.Known) { MarkUnknown(mixText, s.Mix.Why, "the chat mix"); mixMark.Visibility = Visibility.Hidden; return; }
                 int v = Math.Max(0, Math.Min(128, s.Mix.Value));
                 int chat = (int)Math.Round(v * 100.0 / 128), game = 100 - chat;
+                mixLeft.Width = new GridLength(Math.Max(0.001, chat), GridUnitType.Star);
+                mixRight.Width = new GridLength(Math.Max(0.001, game), GridUnitType.Star);
+                mixMark.Visibility = Visibility.Visible;
                 mixText.Text = Math.Abs(v - 64) <= 2 ? "Balanced" : "Game " + game + "%" + K.Dot + "Chat " + chat + "%";
                 mixText.ToolTip = null;
             }
@@ -315,7 +358,7 @@ namespace OpenPeriph
 
             slider = new Slider { Minimum = b.MinBrightness, Maximum = b.MaxBrightness, TickFrequency = 1, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 1, VerticalAlignment = VerticalAlignment.Center };
             val = K.ValueText(K.ValueCol);
-            slider.ValueChanged += (o, e) => { val.Text = ((int)slider.Value).ToString(CultureInfo.InvariantCulture); val.ToolTip = null; };
+            slider.ValueChanged += (o, e) => { val.Text = Level((int)slider.Value); val.ToolTip = null; };
             commit = new SliderCommit(slider, v =>
             {
                 int lvl = (int)Math.Round(v);
@@ -333,7 +376,15 @@ namespace OpenPeriph
             if (v > 0) lastOn = v;
             SetPower(v > 0);
             commit.Set(v);
-            val.Text = v.ToString(CultureInfo.InvariantCulture);
+            val.Text = Level(v);
+        }
+
+        /// <summary>"6 of 9" for a few hardware steps, a percent for a fine scale.</summary>
+        string Level(int v)
+        {
+            int max = b.MaxBrightness;
+            if (max <= 20) return v.ToString(CultureInfo.InvariantCulture) + " of " + max.ToString(CultureInfo.InvariantCulture);
+            return Math.Round(100.0 * v / Math.Max(1, max)).ToString("0", CultureInfo.InvariantCulture) + "%";
         }
 
         public override object Read(IDevice d, bool full) { return b.ReadBrightness(); }
@@ -362,7 +413,6 @@ namespace OpenPeriph
             for (int i = fx.MinProfile; i <= fx.MaxProfile; i++)
             {
                 var c = K.Chip(i.ToString(CultureInfo.InvariantCulture), "prof" + GetHashCode(), i);
-                c.MinWidth = 44;
                 int pp = i;
                 c.Checked += (o, e) =>
                 {
@@ -377,9 +427,11 @@ namespace OpenPeriph
                 };
                 chips.Add(c); w.Children.Add(c);
             }
-            Panel.Children.Add(w);
-            desc = K.T("", K.FsSmall, "TextDim"); desc.Margin = new Thickness(0, K.S2, 0, 0);
-            Panel.Children.Add(desc);
+            // what the active profile shows, right under its chips (same columns as every other card)
+            desc = K.T("", K.FsSmall, "TextDim"); desc.Margin = new Thickness(0, 0, 0, K.S1);
+            var col = new StackPanel();
+            col.Children.Add(w); col.Children.Add(desc);
+            Panel.Children.Add(K.Row("Active profile", null, col));
         }
 
         /// <summary>Worker thread: the profile's effects in words, plus its first effect (the driver's PerKeyProfileInfo).</summary>
@@ -450,7 +502,7 @@ namespace OpenPeriph
             applyBtn = K.Btn("Apply", "AccentBtn", (o, e) => ApplyEffect());
             undoBtn = K.Btn("Restore original", null, (o, e) => RestoreOriginal());
             undoBtn.Margin = new Thickness(0, 0, 8, 0); undoBtn.Visibility = Visibility.Collapsed;
-            undoBtn.ToolTip = "Puts back this profile's lighting exactly as it was before OpenPeriph changed it";
+            undoBtn.ToolTip = "Puts back this profile's lighting exactly as it was before Perifericious changed it";
             var eb = new StackPanel { Orientation = Orientation.Horizontal };
             eb.Children.Add(undoBtn); eb.Children.Add(applyBtn);
             Panel.Children.Add(K.CardHeader("Effect", "Replaces the active profile's lighting with one whole-" + KindWord + " effect. The original is kept so you can restore it.", eb));
@@ -468,7 +520,6 @@ namespace OpenPeriph
             for (int sp = fx.MinSpeed; sp <= fx.MaxSpeed; sp++)
             {
                 var c = K.Chip(sp.ToString(CultureInfo.InvariantCulture), "fxs" + GetHashCode(), sp);
-                c.MinWidth = 44;
                 c.Checked += (o, e) => { if (!Rendering) speed = (int)((RadioButton)o).Tag; };
                 speedChips.Add(c); schips.Children.Add(c);
             }
@@ -486,8 +537,9 @@ namespace OpenPeriph
             {
                 var sw = K.Swatch(K.Palette[i], "fxc" + GetHashCode(), K.PaletteNames[i]);
                 sw.Checked += (o, e) => { if (!Rendering) { color = (Color)((RadioButton)o).Tag; SyncUi(); } };
-                swatches.Add(sw); pal.Children.Add(sw);
+                swatches.Add(sw);
             }
+            AddSwatchRows(pal, swatches);
             colCol.Children.Add(pal);
             hexHost = K.HexBox(out hexBox);
             colCol.Children.Add(hexHost);
@@ -586,7 +638,7 @@ namespace OpenPeriph
                         UiMainWindow.Ask("Replace profile " + o.Profile + "'s lighting?",
                             "This profile has " + o.Info.Layers + " lighting layers (" + o.Desc + "). " +
                             "Applying replaces all of them with one whole-" + KindWord + " effect, stored in the " + KindWord + ".\n\n" +
-                            "OpenPeriph keeps a copy first, so \"Restore original\" can put it back while the app is open.",
+                            "Perifericious keeps a copy first, so \"Restore original\" can put it back while the app is open.",
                             "Replace", () => DoApply(o.Profile));
                         return;
                     }
@@ -596,7 +648,7 @@ namespace OpenPeriph
                 UiMainWindow.Ask("Replace profile " + o.Profile + "'s lighting?",
                     "Profile " + o.Profile + " currently has: " + o.Desc + ".\n\n" +
                     "Applying replaces it with one whole-" + KindWord + " effect, stored in the " + KindWord + ". " +
-                    (o.Raw == null ? "OpenPeriph couldn't read a copy of it first" : "This profile holds extra data OpenPeriph can't copy exactly") +
+                    (o.Raw == null ? "Perifericious couldn't read a copy of it first" : "This profile holds extra data Perifericious can't copy exactly") +
                     ", so this can't be undone from here (the vendor's own app can reset it).",
                     "Replace anyway", () => DoApply(o.Profile));
             }, () => applyBtn.IsEnabled = true);
@@ -666,14 +718,14 @@ namespace OpenPeriph
         readonly string[] zones;
         readonly Color[] cols;
         int bright, zone = -1;            // -1 = all zones
-        bool lightSet;                    // false until a colour is known (written by OpenPeriph or read back)
+        bool lightSet;                    // false until a colour is known (written by Perifericious or read back)
         readonly string prefix, legacy;
         readonly List<RadioButton> swatches = new List<RadioButton>();
         readonly List<RadioButton> onOffChips = new List<RadioButton>();
         readonly List<RadioButton> brightChips = new List<RadioButton>();   // devices with a few hardware levels (BrightnessLevels)
         TextBox hexBox; FrameworkElement hexHost; bool customOpen; Slider brightSlider; SliderCommit brightCommit; TextBlock brightVal;
-        Ellipse prevTop; Border prevBottom; TextBlock prevCap;
-        readonly List<Border> prevZones = new List<Border>();
+        TextBlock prevCap;
+        List<Shape>[] lit, halos;         // preview: per zone, the parts lit in its colour and the soft glows behind them
         readonly DispatcherTimer timer;
 
         public LightingCard(UiDevicePage p, IDevice d, IZoneLighting l) : base(p, d, "Lighting")
@@ -698,10 +750,10 @@ namespace OpenPeriph
                     Page.Write("Hardware mode", dv => L.ReleaseLighting(), () => { Page.ShowMessage("The " + KindWord + " is back in control of its own lighting.", false); Page.Refresh(false); }));
                 hw.ToolTip = "Switches the " + KindWord + " back to hardware mode, so it uses the lighting stored on it.";
             }
-            string desc = d.Kind == DeviceKind.Headset ? "Applies instantly and stays after you close OpenPeriph, until the headset is turned off."
+            string desc = d.Kind == DeviceKind.Headset ? "Applies instantly and stays after you close Perifericious, until the headset is turned off."
                         : d.Kind == DeviceKind.Mouse ? "Applies instantly. Not stored on the mouse: it can return to its own lighting after sleep."
                         : "Applies instantly.";
-            if (!l.LightingReadable && !l.OnOffOnly) desc += " The " + KindWord + " can't report its colors, so the preview shows what OpenPeriph last set.";
+            if (!l.LightingReadable && !l.OnOffOnly) desc += " The " + KindWord + " can't report its colors, so the preview shows what Perifericious last set.";
             Panel.Children.Add(K.CardHeader("Lighting", desc, hw));
 
             if (l.OnOffOnly) BuildOnOff();
@@ -719,6 +771,16 @@ namespace OpenPeriph
             string v = UiSettings.Get(prefix + suffix, null);
             if (v == null && legacy != null) v = UiSettings.Get(legacy + suffix, null);
             return v ?? def;
+        }
+
+        /// <summary>Short chip text for a zone (the row is already labelled "Zone"): "Zone 1 (left)" -> "1 Left", "Zone 2" -> "2".
+        /// Other names stay as they are.</summary>
+        static string ZoneChipText(string name)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(name ?? "", @"^Zone (\d+)(?: \((\w+)\))?$");
+            if (!m.Success) return name;
+            string side = m.Groups[2].Value;
+            return m.Groups[1].Value + (side.Length > 0 ? " " + char.ToUpperInvariant(side[0]) + side.Substring(1) : "");
         }
 
         string Setting(int i) { return Get("." + UiSettings.Slug(zones[i]), null); }
@@ -771,7 +833,7 @@ namespace OpenPeriph
                 Grid.SetRow(prev, 0); Grid.SetColumn(prev, narrow ? 0 : 1);
                 Grid.SetRow(ctl, narrow ? 1 : 0); Grid.SetColumn(ctl, 0); Grid.SetColumnSpan(ctl, narrow ? 2 : 1);
                 prev.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-                prev.Margin = narrow ? new Thickness(K.LabelNow, 0, 0, K.S3) : new Thickness(K.S6, 0, 0, 0);
+                prev.Margin = narrow ? new Thickness(K.LabelNow, 0, 0, K.S4) : new Thickness(K.S4, 0, 0, 0);
             };
             place(0);
             lg.SizeChanged += (o, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) place(e.NewSize.Width); };
@@ -785,7 +847,8 @@ namespace OpenPeriph
                 zw.Children.Add(all);
                 for (int i = 0; i < zones.Length; i++)
                 {
-                    var c = K.Chip(zones[i], "zone" + GetHashCode(), i);
+                    var c = K.Chip(ZoneChipText(zones[i]), "zone" + GetHashCode(), i);
+                    c.ToolTip = zones[i]; System.Windows.Automation.AutomationProperties.SetName(c, zones[i]);
                     int zi = i;
                     c.Checked += (o, e) => { zone = zi; SyncSwatches(); };
                     zw.Children.Add(c);
@@ -799,8 +862,9 @@ namespace OpenPeriph
             {
                 var sw = K.Swatch(K.Palette[i], "lcol" + GetHashCode(), K.PaletteNames[i]);
                 sw.Checked += (o, e) => { if (!Rendering) SetZoneColor((Color)((RadioButton)o).Tag); };
-                swatches.Add(sw); pal.Children.Add(sw);
+                swatches.Add(sw);
             }
+            AddSwatchRows(pal, swatches);
             pal.Children.Add(CustomColorButton(() => { customOpen = !customOpen; SyncSwatches(); if (customOpen) hexBox.Focus(); }));
             colCol.Children.Add(pal);
             // code box on its own line (only after "Custom...", or for a colour that is not a swatch)
@@ -869,62 +933,186 @@ namespace OpenPeriph
             finally { Page.Rendering = old; }
         }
 
+        /// <summary>Preview "stage": a small drawing of the device (ear cup, mouse, keyboard, or one block per zone) whose
+        /// lit parts take the zone colours, with a soft radial glow behind each. Static shapes only (no effects).</summary>
         FrameworkElement BuildPreview()
         {
-            var wrap = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
-            if (Dev.Kind == DeviceKind.Headset && zones.Length == 2)
+            lit = new List<Shape>[zones.Length]; halos = new List<Shape>[zones.Length];
+            for (int i = 0; i < zones.Length; i++) { lit[i] = new List<Shape>(); halos[i] = new List<Shape>(); }
+            FrameworkElement art;
+            if (Dev.Kind == DeviceKind.Headset && zones.Length <= 3) art = HeadsetArt();
+            else if (Dev.Kind == DeviceKind.Mouse && zones.Length <= 4) art = MouseArt();
+            else if (Dev.Kind == DeviceKind.Keyboard && zones.Length <= 8) art = KeyboardArt();
+            else art = BlocksArt();
+            art.HorizontalAlignment = HorizontalAlignment.Center;
+            var stage = new Border { CornerRadius = new CornerRadius(K.S3), BorderThickness = new Thickness(1), Padding = new Thickness(K.S3, K.S4, K.S3, K.S3), MinWidth = 128, VerticalAlignment = VerticalAlignment.Top };
+            stage.SetResourceReference(Border.BackgroundProperty, "Control");
+            stage.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            var sp = new StackPanel();
+            sp.Children.Add(art);
+            prevCap = K.T("", K.FsCaption, "TextFaint", FontWeights.SemiBold);
+            prevCap.HorizontalAlignment = HorizontalAlignment.Center; prevCap.TextAlignment = TextAlignment.Center; prevCap.Margin = new Thickness(0, K.S3, 0, 0);
+            sp.Children.Add(prevCap);
+            stage.Child = sp;
+            // colours are mixed against the theme: repaint on a theme switch while the page is on screen
+            Action repaint = UpdatePreview;
+            stage.Loaded += (o, e) => { UiTheme.Changed -= repaint; UiTheme.Changed += repaint; UpdatePreview(); };
+            stage.Unloaded += (o, e) => UiTheme.Changed -= repaint;
+            return stage;
+        }
+
+        /// <summary>Registers a shape lit in a zone's colour (tooltip = zone name).</summary>
+        T Lit<T>(T s, int zone) where T : Shape
+        {
+            s.StrokeThickness = 1;
+            s.SetResourceReference(Shape.StrokeProperty, "Stroke");
+            if (zone < lit.Length) { lit[zone].Add(s); s.ToolTip = zones[zone]; }
+            return s;
+        }
+
+        Ellipse Halo(int zone, double w, double h)
+        {
+            var e = new Ellipse { Width = w, Height = h, IsHitTestVisible = false };
+            if (zone < halos.Length) halos[zone].Add(e);
+            return e;
+        }
+
+        static T Place<T>(T e, VerticalAlignment v, Thickness m) where T : FrameworkElement
+        {
+            e.VerticalAlignment = v; e.HorizontalAlignment = HorizontalAlignment.Center; e.Margin = m;
+            return e;
+        }
+
+        static Shape Outline(Shape s, string fill)
+        {
+            s.StrokeThickness = 2;
+            s.SetResourceReference(Shape.StrokeProperty, "StrokeStrong");
+            if (fill != null) s.SetResourceReference(Shape.FillProperty, fill);
+            return s;
+        }
+
+        /// <summary>Ear cup on a headband stub: zone 1 = round logo, zone 2 = strip under it, zone 3 = small indicator.</summary>
+        FrameworkElement HeadsetArt()
+        {
+            var g = new Grid { Width = 100, Height = 118 };
+            var band = new Border { Width = 52, Height = 20, CornerRadius = new CornerRadius(11, 11, 0, 0), BorderThickness = new Thickness(3, 3, 3, 0) };
+            band.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
+            g.Children.Add(Place(band, VerticalAlignment.Top, new Thickness(0)));
+            var cup = new Grid { Width = 88, Height = 104 };
+            cup.Children.Add(Outline(new Ellipse(), "Card"));
+            cup.Children.Add(Place(Halo(0, 78, 78), VerticalAlignment.Center, new Thickness(0, 0, 0, 10)));
+            if (zones.Length > 1) cup.Children.Add(Place(Halo(1, 72, 28), VerticalAlignment.Bottom, new Thickness(0, 0, 0, 10)));
+            if (zones.Length > 2) cup.Children.Add(Place(Halo(2, 24, 24), VerticalAlignment.Top, new Thickness(0, 7, 0, 0)));
+            cup.Children.Add(Place(Lit(new Ellipse { Width = 30, Height = 30 }, 0), VerticalAlignment.Center, new Thickness(0, 0, 0, 10)));
+            if (zones.Length > 1) cup.Children.Add(Place(Lit(new Rectangle { Width = 40, Height = 7, RadiusX = 3.5, RadiusY = 3.5 }, 1), VerticalAlignment.Bottom, new Thickness(0, 0, 0, 20)));
+            if (zones.Length > 2) cup.Children.Add(Place(Lit(new Ellipse { Width = 9, Height = 9 }, 2), VerticalAlignment.Top, new Thickness(0, 14, 0, 0)));
+            g.Children.Add(Place(cup, VerticalAlignment.Bottom, new Thickness(0)));
+            return g;
+        }
+
+        /// <summary>Top view of a mouse: zones named "Logo" light the palm logo, "Left side"/"Right side" the side strips,
+        /// anything else ("Primary") a strip under the buttons.</summary>
+        FrameworkElement MouseArt()
+        {
+            var g = new Grid { Width = 72, Height = 116 };
+            var body = new Border { CornerRadius = new CornerRadius(34, 34, 30, 30), BorderThickness = new Thickness(2) };
+            body.SetResourceReference(Border.BackgroundProperty, "Card");
+            body.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
+            g.Children.Add(body);
+            var split = new Rectangle { Width = 2, Height = 40 }; split.SetResourceReference(Shape.FillProperty, "StrokeStrong");
+            g.Children.Add(Place(split, VerticalAlignment.Top, new Thickness(0, 2, 0, 0)));
+            var across = new Rectangle { Height = 2, Width = 62 }; across.SetResourceReference(Shape.FillProperty, "StrokeStrong");
+            g.Children.Add(Place(across, VerticalAlignment.Top, new Thickness(0, 42, 0, 0)));
+            var wheel = new Rectangle { Width = 8, Height = 16, RadiusX = 4, RadiusY = 4 };
+            g.Children.Add(Place(Outline(wheel, "Control"), VerticalAlignment.Top, new Thickness(0, 14, 0, 0)));
+            int other = 0;
+            for (int i = 0; i < zones.Length; i++)
             {
-                // ear cup: zone 1 = logo (round), zone 2 = strip
-                var cup = new Grid { Width = 104, Height = 120, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) };
-                var shell = new Border { CornerRadius = new CornerRadius(52), BorderThickness = new Thickness(1) };
-                shell.SetResourceReference(Border.BackgroundProperty, "Control");
-                shell.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
-                cup.Children.Add(shell);
-                var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-                prevTop = new Ellipse { Width = 34, Height = 34 };
-                prevBottom = new Border { Width = 40, Height = 7, CornerRadius = new CornerRadius(3.5), Margin = new Thickness(0, 20, 0, 0) };
-                sp.Children.Add(prevTop); sp.Children.Add(prevBottom);
-                cup.Children.Add(sp);
-                wrap.Children.Add(cup);
-            }
-            else
-            {
-                // generic: one rounded block per zone, side by side (keyboards read left to right)
-                var box = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(8), Margin = new Thickness(0, 6, 0, 0) };
-                box.SetResourceReference(Border.BackgroundProperty, "Control");
-                box.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
-                var row = new StackPanel { Orientation = zones.Length > 3 || Dev.Kind == DeviceKind.Keyboard ? Orientation.Horizontal : Orientation.Vertical };
-                foreach (var z in zones)
+                string n = zones[i] ?? "";
+                if (n.IndexOf("logo", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    bool horiz = row.Orientation == Orientation.Horizontal;
-                    var b = new Border { Width = horiz ? 26 : 88, Height = horiz ? 40 : 16, CornerRadius = new CornerRadius(4), Margin = new Thickness(horiz ? 2 : 0, horiz ? 0 : 3, horiz ? 2 : 0, horiz ? 0 : 3), ToolTip = z };
-                    prevZones.Add(b); row.Children.Add(b);
+                    g.Children.Add(Place(Halo(i, 46, 46), VerticalAlignment.Top, new Thickness(0, 60, 0, 0)));
+                    g.Children.Add(Place(Lit(new Ellipse { Width = 16, Height = 16 }, i), VerticalAlignment.Top, new Thickness(0, 75, 0, 0)));
                 }
-                box.Child = row;
-                wrap.Children.Add(box);
+                else if (n.IndexOf("left", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("right", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    bool left = n.IndexOf("left", StringComparison.OrdinalIgnoreCase) >= 0;
+                    var strip = Lit(new Rectangle { Width = 5, Height = 40, RadiusX = 2.5, RadiusY = 2.5 }, i);
+                    strip.VerticalAlignment = VerticalAlignment.Top; strip.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                    strip.Margin = left ? new Thickness(7, 52, 0, 0) : new Thickness(0, 52, 7, 0);
+                    g.Children.Add(strip);
+                }
+                else
+                {
+                    double y = 50 + 10 * other++;
+                    g.Children.Add(Place(Halo(i, 66, 26), VerticalAlignment.Top, new Thickness(0, y - 10, 0, 0)));
+                    g.Children.Add(Place(Lit(new Rectangle { Width = 36, Height = 6, RadiusX = 3, RadiusY = 3 }, i), VerticalAlignment.Top, new Thickness(0, y, 0, 0)));
+                }
             }
-            prevCap = K.T("", K.FsCaption, "TextFaint"); prevCap.HorizontalAlignment = HorizontalAlignment.Center; prevCap.TextAlignment = TextAlignment.Center;
-            prevCap.Margin = new Thickness(0, 8, 0, 0); prevCap.MaxWidth = 130;
-            wrap.Children.Add(prevCap);
-            return wrap;
+            return g;
+        }
+
+        /// <summary>A small keyboard: one block of keys per zone, left to right, each with a glow behind it.</summary>
+        FrameworkElement KeyboardArt()
+        {
+            int n = zones.Length, per = Math.Max(2, 12 / n);
+            var frame = new Border { CornerRadius = new CornerRadius(K.RSmall), BorderThickness = new Thickness(2), Padding = new Thickness(5) };
+            frame.SetResourceReference(Border.BackgroundProperty, "Card");
+            frame.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong");
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            for (int z = 0; z < n; z++)
+            {
+                var zg = new Grid();
+                var h = Halo(z, double.NaN, double.NaN); h.Margin = new Thickness(-4); zg.Children.Add(h);
+                var keys = new StackPanel();
+                for (int r = 0; r < 4; r++)
+                {
+                    var kr = new StackPanel { Orientation = Orientation.Horizontal };
+                    // three rows of keys, then a row of wide keys (the space bar row)
+                    int count = r == 3 ? Math.Max(1, (per + 1) / 2) : per;
+                    double w = r == 3 ? per * 10.0 / count - 2 : 8;
+                    for (int k = 0; k < count; k++)
+                        kr.Children.Add(Lit(new Rectangle { Width = w, Height = 8, RadiusX = 2, RadiusY = 2, Margin = new Thickness(1) }, z));
+                    keys.Children.Add(kr);
+                }
+                zg.Children.Add(keys);
+                row.Children.Add(zg);
+            }
+            frame.Child = row;
+            return frame;
+        }
+
+        /// <summary>Anything else: one rounded block per zone (side by side for many zones).</summary>
+        FrameworkElement BlocksArt()
+        {
+            bool horiz = zones.Length > 3;
+            var row = new StackPanel { Orientation = horiz ? Orientation.Horizontal : Orientation.Vertical };
+            for (int i = 0; i < zones.Length; i++)
+            {
+                var r = Lit(new Rectangle { Width = horiz ? 22 : 96, Height = horiz ? 40 : 18, RadiusX = 5, RadiusY = 5, Margin = new Thickness(3) }, i);
+                row.Children.Add(r);
+            }
+            return row;
         }
 
         void UpdatePreview()
         {
-            if (prevCap == null) return;
-            prevCap.Text = lightSet ? "Preview" : "Not set yet";
-            double a = !lightSet || bright <= 0 ? 0.0 : 0.25 + 0.75 * bright / 100.0;
-            Color bg = UiTheme.Get("Control");
-            if (prevTop != null)
+            if (prevCap == null || lit == null) return;
+            prevCap.Text = !lightSet ? "Not set yet" : bright <= 0 ? "Lights off" : "Preview";
+            double a = !lightSet || bright <= 0 ? 0.0 : 0.35 + 0.65 * bright / 100.0;
+            Color bg = UiTheme.Get("Track");
+            for (int z = 0; z < zones.Length && z < lit.Length; z++)
             {
-                prevTop.Fill = new SolidColorBrush(Mix(bg, cols[0], a));
-                prevBottom.Background = new SolidColorBrush(Mix(bg, cols[1], a));
-            }
-            for (int i = 0; i < prevZones.Count; i++)
-            {
-                prevZones[i].Background = new SolidColorBrush(Mix(bg, cols[i], a));
-                prevZones[i].BorderThickness = new Thickness(1);
-                prevZones[i].SetResourceReference(Border.BorderBrushProperty, "Stroke");
+                var fill = new SolidColorBrush(Mix(bg, cols[z], a)); fill.Freeze();
+                foreach (var s in lit[z]) s.Fill = fill;
+                Brush glow = null;
+                if (a > 0)
+                {
+                    Color c = cols[z];
+                    var rg = new RadialGradientBrush(Color.FromArgb((byte)(140 * a), c.R, c.G, c.B), Color.FromArgb(0, c.R, c.G, c.B));
+                    rg.Freeze(); glow = rg;
+                }
+                foreach (var h in halos[z]) h.Fill = glow;
             }
         }
 
@@ -1002,17 +1190,20 @@ namespace OpenPeriph
         readonly List<RadioButton> effChips = new List<RadioButton>(), speedChips = new List<RadioButton>(), levelChips = new List<RadioButton>(), dirChips = new List<RadioButton>();
         readonly FrameworkElement speedRow, dirRow;
         readonly TextBlock last;
+        readonly Button apply;
         string effect, dir; int speed, level;
 
         public ZoneEffectsCard(UiDevicePage p, IDevice d, IZoneEffects fx, LightingCard lighting) : base(p, d, "Effects")
         {
             this.fx = fx; this.lighting = lighting;
             var names = fx.EffectNames ?? new string[0];
-            effect = names.FirstOrDefault(n => n.Equals("Static", StringComparison.OrdinalIgnoreCase)) ?? names.FirstOrDefault();
+            // the keyboard can't say which effect runs: nothing is shown as chosen until the user picks one
+            effect = null;
             speed = fx.MinSpeed; level = fx.MaxLevel;
             dir = fx.Directions != null && fx.Directions.Length > 0 ? fx.Directions[0] : null;
 
-            var apply = K.Btn("Apply", null, (o, e) => Apply());
+            apply = K.Primary("Apply effect", (o, e) => Apply());
+            apply.ToolTip = "Pick an effect first";
             var hb = new StackPanel { Orientation = Orientation.Horizontal };
             if (lighting == null)   // otherwise the lighting card above has "Lights off"
             {
@@ -1036,7 +1227,6 @@ namespace OpenPeriph
             for (int s = fx.MinSpeed; s <= fx.MaxSpeed; s++)
             {
                 var c = K.Chip(s.ToString(CultureInfo.InvariantCulture), "zfs" + GetHashCode(), s);
-                c.MinWidth = 44;
                 c.Checked += (o, e) => { if (!Rendering) speed = (int)((RadioButton)o).Tag; };
                 speedChips.Add(c); sw.Children.Add(c);
             }
@@ -1066,7 +1256,7 @@ namespace OpenPeriph
             dirRow = K.Row("Direction", null, dw);
             Panel.Children.Add(dirRow);
 
-            last = K.T("", 12, "TextFaint"); last.Margin = new Thickness(0, K.S3, 0, 0);
+            last = K.Note("", true);
             Panel.Children.Add(last);
             Sync();
         }
@@ -1081,7 +1271,9 @@ namespace OpenPeriph
                 foreach (var c in levelChips) c.IsChecked = (int)c.Tag == level;
                 foreach (var c in dirChips) c.IsChecked = (string)c.Tag == dir;
                 bool st = effect != null && effect.Equals("Static", StringComparison.OrdinalIgnoreCase);
-                speedRow.Visibility = st ? Visibility.Collapsed : Visibility.Visible;
+                speedRow.Visibility = effect == null || st ? Visibility.Collapsed : Visibility.Visible;
+                apply.IsEnabled = effect != null;
+                apply.ToolTip = effect != null ? null : "Pick an effect first";
                 dirRow.Visibility = effect != null && effect.IndexOf("Wave", StringComparison.OrdinalIgnoreCase) >= 0 && dirChips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
             finally { Page.Rendering = old; }
@@ -1107,7 +1299,8 @@ namespace OpenPeriph
         public override void Render(object snap)
         {
             var r = (Reading<string>)snap;
-            last.Text = r.Known ? Capital(r.Value) + "." : "The " + KindWord + " can't report its current effect (" + r.Why + ").";
+            last.Text = r.Known ? Capital(r.Value) + "." : "Pick an effect, then press Apply effect. The " + KindWord + " can't report which one is running.";
+            last.ToolTip = r.Known ? null : r.Why;
         }
 
         static string Capital(string s) { return string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1); }
@@ -1132,9 +1325,10 @@ namespace OpenPeriph
             Panel.Children.Add(K.CardHeader("Sensitivity", "Not saved to the " + KindWord + ": the DPI button, sleep or a power cycle can bring back the stored value.", null));
             // same label/control columns as every other card: [DPI | big value, presets, slider with its range]
             var col = new StackPanel();
-            var bigRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, -4, 0, K.S2) };
-            big = K.T("-", 28, "Text", FontWeights.SemiBold); big.FontFamily = UiTheme.DisplayFont;
-            var unit = K.T("DPI", K.FsBody, "TextDim"); unit.VerticalAlignment = VerticalAlignment.Bottom; unit.Margin = new Thickness(K.S2, 0, 0, 6);
+            // the page's one gradient hero number
+            var bigRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, -6, 0, K.S2) };
+            big = K.GradientText("\u2013", K.FsHero, FontWeights.Bold, "WordmarkGradient");
+            var unit = K.T("DPI", K.FsBody, "TextDim", FontWeights.SemiBold); unit.VerticalAlignment = VerticalAlignment.Bottom; unit.Margin = new Thickness(K.S2, 0, 0, 7);
             bigRow.Children.Add(big); bigRow.Children.Add(unit);
             col.Children.Add(bigRow);
             presets = K.Wrap(); presets.Margin = new Thickness(0, 0, 0, K.S1);
@@ -1152,7 +1346,7 @@ namespace OpenPeriph
             ss.Children.Add(rng);
             sg.Children.Add(ss);
             col.Children.Add(sg);
-            Panel.Children.Add(K.Row("DPI", null, col));
+            Panel.Children.Add(K.Row("Speed", "Higher moves faster", col));
         }
 
         void Build(int[] c)
@@ -1239,9 +1433,11 @@ namespace OpenPeriph
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             label = K.T("", 13, "TextDim"); label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new Thickness(0, 0, 10, 0);
             row.Children.Add(label); row.Children.Add(sw);
-            Panel.Children.Add(K.CardHeader("Onboard profile", null, row));
-            desc = K.T("", K.FsSmall, "TextDim"); desc.Margin = new Thickness(0, -6, 0, 0);
-            Panel.Children.Add(desc);
+            // the description changes with the mode: it is the header's own description line (no extra row)
+            var head = (Grid)K.CardHeader("Onboard profile", " ", row);
+            head.Margin = new Thickness(0);
+            desc = (TextBlock)((StackPanel)head.Children[0]).Children[1];
+            Panel.Children.Add(head);
         }
 
         void Show(Reading<bool> mode, Reading<int> active)
@@ -1260,7 +1456,7 @@ namespace OpenPeriph
                 label.Text = mode.Value ? "On" : "Off"; label.ToolTip = null;
                 desc.Text = mode.Value
                     ? "Uses the settings stored on the " + KindWord + (active.Known ? " (profile " + active.Value + ")" : "") + "."
-                    : "OpenPeriph sets the polling rate. Stays off after you close OpenPeriph.";
+                    : "Perifericious sets the polling rate. Stays off after you close Perifericious.";
             }
             var h = ModeChanged; if (h != null) h();
         }
@@ -1281,7 +1477,7 @@ namespace OpenPeriph
         readonly IReportRate rr;
         readonly OnboardCard onboard;
         readonly WrapPanel panel;
-        readonly TextBlock hint, unknown;
+        readonly TextBlock hint, unknown, lockGlyph;
         readonly List<RadioButton> chips = new List<RadioButton>();
         volatile int[] choices;
         bool built;
@@ -1295,9 +1491,15 @@ namespace OpenPeriph
             Panel.Children.Add(K.CardHeader("Polling rate", "How often the " + KindWord + " reports its position.", null));
             panel = K.Wrap();
             unknown = K.Status("");
-            hint = K.T("", K.FsSmall, "TextFaint"); hint.Margin = new Thickness(0, K.S1, 0, 0);
+            hint = K.T("", K.FsSmall, "TextFaint");
+            lockGlyph = K.Glyph("\uE72E", 12, "TextDim"); lockGlyph.Margin = new Thickness(0, 1, K.S2, 0); lockGlyph.VerticalAlignment = VerticalAlignment.Top;
+            var hl = new Grid { Margin = new Thickness(0, 0, 0, K.S1) };
+            hl.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            hl.ColumnDefinitions.Add(new ColumnDefinition());
+            Grid.SetColumn(hint, 1);
+            hl.Children.Add(lockGlyph); hl.Children.Add(hint);
             var col = new StackPanel();
-            col.Children.Add(panel); col.Children.Add(unknown); col.Children.Add(hint);
+            col.Children.Add(panel); col.Children.Add(unknown); col.Children.Add(hl);
             Panel.Children.Add(K.Row("Rate", null, col));
             if (onboard != null) onboard.ModeChanged += SyncMode;
         }
@@ -1311,7 +1513,6 @@ namespace OpenPeriph
             foreach (int us in c.OrderByDescending(x => x))
             {
                 var ch = K.Chip(Hz(us), "rate" + GetHashCode(), us);
-                ch.MinWidth = 72;
                 int u = us;
                 ch.Checked += (s, e) =>
                 {
@@ -1332,8 +1533,16 @@ namespace OpenPeriph
         void SyncMode()
         {
             bool locked = onboard != null && onboard.On == true;
-            foreach (var c in chips) c.IsEnabled = !locked;
-            hint.Text = locked ? "Turn off Onboard profile to change this." : "Applied instantly.";
+            // locked: the chosen rate stays fully readable (it is the one in use); the others are dimmed and the lock says why
+            foreach (var c in chips)
+            {
+                bool keep = locked && c.IsChecked == true;
+                c.IsEnabled = !locked || keep;
+                c.IsHitTestVisible = !keep;
+                c.Focusable = !keep;
+            }
+            lockGlyph.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+            hint.Text = locked ? "Locked while Onboard profile is on. Turn it off to change the rate." : "Applies instantly.";
         }
 
         public override object Read(IDevice d, bool full)
@@ -1389,14 +1598,14 @@ namespace OpenPeriph
             }
             hints = h.Where(x => x.Trim().Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             audio = hints.Length > 0 ? hints[0] : EqualizerApo.DeviceName;
-            Panel.Children.Add(K.CardHeader("On this PC", "Windows audio settings for this headset. Windows keeps them after OpenPeriph closes.", null));
+            Panel.Children.Add(K.CardHeader("On this PC", "Windows audio settings for this headset. Windows keeps them after Perifericious closes.", null));
 
             listen = K.Switch();
             System.Windows.Automation.AutomationProperties.SetName(listen, ListenName);
             listenState = K.T("", K.FsBody, "TextDim"); listenState.VerticalAlignment = VerticalAlignment.Center; listenState.Margin = new Thickness(K.S3, 0, 0, 0);
             var ls = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32 };
             ls.Children.Add(listen); ls.Children.Add(listenState);
-            listen.ToolTip = ListenName + ": Windows plays your microphone into the headset (\"Listen to this device\"). Louder than the headset sidetone, with a slight delay. Keeps running after OpenPeriph closes.";
+            listen.ToolTip = ListenName + ": Windows plays your microphone into the headset (\"Listen to this device\"). Louder than the headset sidetone, with a slight delay. Keeps running after Perifericious closes.";
             listen.Checked += (o, e) => { if (!silent) SetListen(true); };
             listen.Unchecked += (o, e) => { if (!silent) SetListen(false); };
             listenRow = K.Row(ListenName, "Louder, slight delay", ls);
@@ -1524,7 +1733,7 @@ namespace OpenPeriph
                     else boostRow.Visibility = Visibility.Collapsed;
                     string n = state.ListeningElsewhere
                         ? "Windows is playing this microphone to another device (\"Listen to this device\"). Switching " + ListenName + " on moves it to the headset."
-                        : "Keeps running after OpenPeriph closes, until you switch it off here. With the headset sidetone on too, you hear your voice twice.";
+                        : "Keeps running after Perifericious closes, until you switch it off here. With the headset sidetone on too, you hear your voice twice.";
                     if (state.MicMuted) n = "The microphone is muted in Windows. " + n;
                     note.Text = n;
                     Enable(true);

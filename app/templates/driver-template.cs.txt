@@ -12,7 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     // Found by reflection (public, not abstract, parameterless constructor). Nothing else needs registering.
     // IUsesModelPacks: packs with "driver": "example-vendor" are read (without it they are rejected with a reason).

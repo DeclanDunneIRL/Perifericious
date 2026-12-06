@@ -1,10 +1,10 @@
-// Devices.cs - shared device contracts for OpenPeriph (C# 5). Every device module builds on these types;
+// Devices.cs - shared device contracts for Perifericious (C# 5). Every device module builds on these types;
 // the UI only talks to devices through them. Keep this file free of protocol code.
 using System;
 using System.Collections.Generic;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public enum DeviceKind { Headset, Keyboard, Mouse, Other }   // Other: e.g. a Bluetooth peripheral of no known class
 

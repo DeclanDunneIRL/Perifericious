@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>A demo device: a capability bag. Route "Demo", IsDemo true, DriverId "demo".</summary>
     public sealed class DemoDevice : IDevice, ICapabilityProvider

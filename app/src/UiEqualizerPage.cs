@@ -1,12 +1,12 @@
 // UiEqualizerPage.cs - AUDIO > Equalizer: a system-wide EQ + Boost for any Windows playback device, through Equalizer APO
 // (backend: src\Audio\Eq.cs, presets: src\Audio\EqPresets.cs, curve: UiEqCurve.cs). C# 5, ASCII only.
 //
-// What it writes: only OpenPeriph's own text files in Equalizer APO's config folder (EqualizerApo.Apply / Remove), and only
+// What it writes: only Perifericious's own text files in Equalizer APO's config folder (EqualizerApo.Apply / Remove), and only
 // when the EQ is switched on for a device that APO processes (status Ready). Edits are written 400 ms after the last change.
 // When Equalizer APO is missing or not enabled for the device, a setup card shows the 4 steps and a link to the official
-// download page; OpenPeriph never downloads, installs or starts anything. --eq-demo draws the page as if APO were set up and
+// download page; Perifericious never downloads, installs or starts anything. --eq-demo draws the page as if APO were set up and
 // writes nothing. Nothing runs when the page is not on screen; the EQ itself is applied by Windows (APO) and keeps working
-// after OpenPeriph closes, which the page says.
+// after Perifericious closes, which the page says.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,7 +18,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     sealed class EqualizerFeature : UiFeature
     {
@@ -53,14 +53,16 @@ namespace OpenPeriph
         // output card
         readonly ComboBox outputs;
         readonly CheckBox eqSwitch, abSwitch;
-        readonly TextBlock eqState, statusNote, persistNote;
-        readonly Grid eqRow, abRow;
+        readonly TextBlock eqState, statusNote;
+        readonly Grid deviceRow;
+        readonly FrameworkElement eqRow, abRow, noOutputs;
         // setup card
         readonly Border setupCard;
         readonly TextBlock setupTitle, setupText;
         readonly StackPanel steps = new StackPanel();
-        readonly Button download;
-        // editor
+        readonly Button download, again;
+        readonly TextBlock setupNote;
+        // editor (the curve card is the hero: presets and A/B sit on top of the curve)
         readonly StackPanel editor = new StackPanel();
         readonly UiEqCurve curve = new UiEqCurve();
         readonly RadioButton modeGraphic, modeParam;
@@ -74,7 +76,7 @@ namespace OpenPeriph
         readonly ComboBox presetBox;
         readonly Button saveBtn, moreBtn;
         readonly MenuItem renameBtn, deleteBtn;
-        readonly Grid nameRow;
+        readonly FrameworkElement nameRow;
         readonly TextBox nameBox;
         readonly Button nameOk;
         readonly TextBlock presetNote;
@@ -83,20 +85,31 @@ namespace OpenPeriph
         readonly Slider boost;
         readonly TextBlock boostVal;
         readonly Border riskHost = new Border();
+        readonly TextBlock riskGlyph, riskText;
         readonly StackPanel configNotes = new StackPanel();
 
         public UiEqualizerPage() : base("Equalizer", G.Eq)
         {
             ui = TaskScheduler.FromCurrentSynchronizationContext();
             TitleText.Text = "Equalizer";
-            SubText.Text = "EQ and Boost for any output on this PC, through Equalizer APO.";
+            SubText.Text = "Shape the sound of any output on this PC, through Equalizer APO.";
             ChipRow.Visibility = Visibility.Collapsed;
             applyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
             applyTimer.Tick += (o, e) => { applyTimer.Stop(); ApplyNow(); };
 
             // ---------------------------------------------------------------- output
+            // [Output ............ EQ on (switch)]: the on/off switch sits in the header, so the curve starts higher up
+            eqSwitch = K.Switch();
+            System.Windows.Automation.AutomationProperties.SetName(eqSwitch, "Equalizer on");
+            eqState = K.T("", K.FsBody, "TextDim"); eqState.VerticalAlignment = VerticalAlignment.Center; eqState.Margin = new Thickness(0, 0, K.S3, 0);
+            eqState.TextWrapping = TextWrapping.NoWrap;
+            var es = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32 };
+            es.Children.Add(eqState); es.Children.Add(eqSwitch);
+            eqSwitch.Checked += (o, e) => { if (!silent) SetEqOn(true); };
+            eqSwitch.Unchecked += (o, e) => { if (!silent) SetEqOn(false); };
+            eqRow = es;
             var oc = new StackPanel();
-            oc.Children.Add(K.CardHeader("Output", "Each output keeps its own EQ.", null));
+            oc.Children.Add(K.CardHeader("Output", "Each output keeps its own EQ.", es));
             outputs = K.Combo(420);
             System.Windows.Automation.AutomationProperties.SetName(outputs, "Output device");
             outputs.SelectionChanged += (o, e) =>
@@ -106,115 +119,64 @@ namespace OpenPeriph
                 var x = it == null ? null : it.Tag as ApoEndpoint;
                 if (x != null) { UiSettings.Set("eq.output", x.Guid); LoadEndpoint(x); }
             };
-            oc.Children.Add(K.Row("Device", null, outputs));
-            statusNote = K.Note("", true); K.Indent(statusNote, new Thickness(0, 0, 0, K.S2));
+            deviceRow = K.Row("Device", null, outputs);
+            oc.Children.Add(deviceRow);
+            noOutputs = EmptyState(G.Speaker, "No playback device found", "Plug in headphones or speakers, then press Check again.");
+            noOutputs.Visibility = Visibility.Collapsed;
+            oc.Children.Add(noOutputs);
+            statusNote = K.Note("Looking for playback devices...", true); K.Indent(statusNote, new Thickness(0, K.S1, 0, 0));
             oc.Children.Add(statusNote);
-
-            eqSwitch = K.Switch();
-            System.Windows.Automation.AutomationProperties.SetName(eqSwitch, "Equalizer on");
-            eqState = K.T("", K.FsBody, "TextDim"); eqState.VerticalAlignment = VerticalAlignment.Center; eqState.Margin = new Thickness(K.S3, 0, 0, 0);
-            var es = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32 };
-            es.Children.Add(eqSwitch); es.Children.Add(eqState);
-            eqSwitch.Checked += (o, e) => { if (!silent) SetEqOn(true); };
-            eqSwitch.Unchecked += (o, e) => { if (!silent) SetEqOn(false); };
-            // the note belongs to the switch it describes: directly under it
-            persistNote = K.Note("Keeps working after you close OpenPeriph.", false);
-            persistNote.Margin = new Thickness(0, K.S1, 0, 0);
-            var esCol = new StackPanel(); esCol.Children.Add(es); esCol.Children.Add(persistNote);
-            eqRow = K.Row("Equalizer", null, esCol);
-            oc.Children.Add(eqRow);
-
-            abSwitch = K.Switch();
-            abSwitch.ToolTip = "Hear the device without the EQ and Boost, to compare. Turns itself off when you leave this page.";
-            System.Windows.Automation.AutomationProperties.SetName(abSwitch, "Hear without EQ, to compare");
-            var abText = K.T("Hear without EQ", K.FsBody, "TextDim"); abText.VerticalAlignment = VerticalAlignment.Center; abText.Margin = new Thickness(K.S3, 0, 0, 0);
-            var ab = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32 };
-            ab.Children.Add(abSwitch); ab.Children.Add(abText);
-            abSwitch.Checked += (o, e) => { if (!silent) SetBypass(true); };
-            abSwitch.Unchecked += (o, e) => { if (!silent) SetBypass(false); };
-            abRow = K.Row("Compare", null, ab);
-            oc.Children.Add(abRow);
             Body.Children.Add(K.Card(oc));
 
             // ---------------------------------------------------------------- setup
-            // same header as every other card (title + one description line, no icon tile)
+            // the hero card while Equalizer APO is missing: a numbered stepper, one primary action
             var sc = new StackPanel();
-            var st = new StackPanel { Margin = new Thickness(0, 0, 0, K.S4) };
-            setupTitle = K.T("Set up Equalizer APO", K.FsCard, "Text", FontWeights.SemiBold);
-            setupText = K.T("", K.FsSmall, "TextDim"); setupText.Margin = new Thickness(0, K.S1, 0, 0);
-            st.Children.Add(setupTitle); st.Children.Add(setupText);
-            sc.Children.Add(st);
+            sc.Children.Add(Header("Set up Equalizer APO", true, null, out setupTitle, out setupText));
+            steps.Margin = new Thickness(0, 0, 0, K.S4);
             sc.Children.Add(steps);
-            var sb = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, K.S4, 0, 0) };
+            var sb = new WrapPanel { Orientation = Orientation.Horizontal };
             download = K.IconBtn(G.Open, "Open download page", "AccentBtn", (o, e) => K.OpenUrl(ApoSetupGuide.DownloadUrl));
             download.ToolTip = "Opens " + ApoSetupGuide.DownloadUrl + " in your browser";
-            var again = K.IconBtn(G.Refresh, "Check again", null, (o, e) => Reload());
-            again.Margin = new Thickness(K.S2, 0, 0, 0);
+            download.Margin = new Thickness(0, 0, K.S2, K.S1);
+            again = K.IconBtn(G.Refresh, "Check again", null, (o, e) => Reload());
+            again.Margin = new Thickness(0, 0, 0, K.S1);
             again.ToolTip = "Look again whether Equalizer APO is installed and enabled for this device";
             sb.Children.Add(download); sb.Children.Add(again);
             sc.Children.Add(sb);
+            setupNote = K.Note("Perifericious never downloads or installs anything itself.", false);
+            sc.Children.Add(setupNote);
             setupCard = K.Card(sc);
             setupCard.Visibility = Visibility.Collapsed;
             Body.Children.Add(setupCard);
 
-            // ---------------------------------------------------------------- curve
+            // ---------------------------------------------------------------- curve (hero)
             var cc = new StackPanel();
             var modes = new StackPanel { Orientation = Orientation.Horizontal };
-            modeGraphic = K.Chip("Graphic", "eqmode", false); modeGraphic.Margin = new Thickness(0, 0, K.S2, 0);
-            modeGraphic.ToolTip = "10 fixed bands from 32 Hz to 16 kHz";
-            modeParam = K.Chip("Parametric", "eqmode", true); modeParam.Margin = new Thickness(0);
-            modeParam.ToolTip = "Up to 10 extra filters: any frequency, gain and width (Q), added on top of the graphic bands";
+            modeGraphic = K.Chip("Simple", "eqmode", false); modeGraphic.Margin = new Thickness(0, 0, K.S2, 0);
+            modeGraphic.ToolTip = "10 bands from 32 Hz to 16 kHz";
+            modeParam = K.Chip("Advanced", "eqmode", true); modeParam.Margin = new Thickness(0);
+            modeParam.ToolTip = "Up to 10 extra filters: any frequency, gain and width (Q), added on top of the 10 bands";
             modes.Children.Add(modeGraphic); modes.Children.Add(modeParam);
             modeGraphic.IsChecked = true;
             modeGraphic.Checked += (o, e) => SetMode(false);
             modeParam.Checked += (o, e) => SetMode(true);
-            cc.Children.Add(K.CardHeader("Curve", null, modes));
-            curveHint = K.T("", K.FsSmall, "TextDim"); curveHint.Margin = new Thickness(0, -K.S2, 0, K.S3);
-            cc.Children.Add(curveHint);
-            cc.Children.Add(curve);
-            curve.Changed += () => OnEdited(false, true);
-            curve.Committed += () => OnEdited(true, true);
+            TextBlock curveTitle;
+            cc.Children.Add(Header("Curve", true, modes, out curveTitle, out curveHint));
 
-            for (int i = 0; i < 10; i++)
-            {
-                graphicBoxes.ColumnDefinitions.Add(new ColumnDefinition());
-                int idx = i, hz = EqualizerApo.Bands[i];
-                var tb = NumberBox(hz >= 1000 ? (hz / 1000) + " kHz" : hz + " Hz", v => { cur.Gains[idx] = ClampDb(v); }, () => curve.Select(idx));
-                tb.Margin = new Thickness(2, 0, 2, 0);
-                gainBoxes[i] = tb;
-                Grid.SetColumn(tb, i); graphicBoxes.Children.Add(tb);
-            }
-            graphicBoxes.Margin = new Thickness(PlotLeft - 2, K.S3, 10, 0);
-            cc.Children.Add(graphicBoxes);
-            var gl = K.Note("dB per band. Arrow keys on the curve move the selected point; double-click a point for 0 dB.", false);
-            graphicBoxes.Tag = gl;
-            cc.Children.Add(gl);
-
-            paramPanel.Margin = new Thickness(0, K.S3, 0, 0);
-            paramPanel.Children.Add(ParamHeader());
-            paramPanel.Children.Add(paramRows);
-            addBand = K.IconBtn(G.Add, "Add filter", null, (o, e) => AddBand());
-            addBand.HorizontalAlignment = HorizontalAlignment.Left; addBand.Margin = new Thickness(0, K.S2, 0, 0);
-            paramPanel.Children.Add(addBand);
-            paramPanel.Children.Add(K.Note("Drag a point to move it; the mouse wheel over a point changes its width (Q).", false));
-            paramPanel.Visibility = Visibility.Collapsed;
-            cc.Children.Add(paramPanel);
-            editor.Children.Add(K.Card(cc));
-
-            // ---------------------------------------------------------------- presets
-            var pc = new StackPanel();
-            pc.Children.Add(K.CardHeader("Presets", "Built-in, imported from iCUE, and your own.", null));
-            presetBox = K.Combo(280);
+            // toolbar: [Preset (combo) Save as... ...]  ......  [switch] Hear without EQ  (wraps to two lines when narrow)
+            presetBox = K.Combo(260);
             System.Windows.Automation.AutomationProperties.SetName(presetBox, "Preset");
             presetBox.SelectionChanged += (o, e) => OnPresetPicked();
-            // [preset v] [Save as...] [...]: one labelled action, the rest in a small menu (icons alone were guesswork)
-            var pr = new WrapPanel { Orientation = Orientation.Horizontal };
-            presetBox.Margin = new Thickness(0, 0, K.S2, K.S1);
+            presetBox.VerticalAlignment = VerticalAlignment.Center;
+            var pr = new StackPanel { Orientation = Orientation.Horizontal };
+            var prLabel = K.T("Preset", K.FsBody, "TextDim"); prLabel.VerticalAlignment = VerticalAlignment.Center; prLabel.Margin = new Thickness(0, 0, K.S3, 0);
+            pr.Children.Add(prLabel);
             pr.Children.Add(presetBox);
-            var acts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, K.S1) };
+            // [preset v] [Save as...] [...]: one labelled action, the rest in a small menu (icons alone were guesswork)
             saveBtn = K.Btn("Save as...", null, (o, e) => StartName(false));
             saveBtn.ToolTip = "Save the current curve as a new preset";
-            acts.Children.Add(saveBtn);
+            saveBtn.Margin = new Thickness(K.S2, 0, 0, 0);
+            pr.Children.Add(saveBtn);
             var menu = new ContextMenu();
             renameBtn = MenuEntry(menu, G.Rename, "Rename...", (o, e) => StartName(true));
             deleteBtn = MenuEntry(menu, G.Delete, "Delete", (o, e) => DeletePreset());
@@ -227,29 +189,79 @@ namespace OpenPeriph
             menu.PlacementTarget = moreBtn;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             moreBtn.Click += (o, e) => { menu.IsOpen = true; };
-            acts.Children.Add(moreBtn);
-            pr.Children.Add(acts);
-            pc.Children.Add(K.Row("Preset", null, pr));
-            nameRow = new Grid();
-            nameRow.ColumnDefinitions.Add(K.LabelColumn());
-            nameRow.ColumnDefinitions.Add(new ColumnDefinition());
-            var nr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, K.S1, 0, K.S1) };
-            nameBox = new TextBox { Width = 240, MaxLength = EqPresets.MaxNameLength };
+            pr.Children.Add(moreBtn);
+
+            abSwitch = K.Switch();
+            abSwitch.ToolTip = "Hear the device without the EQ and Boost, to compare. Turns itself off when you leave this page.";
+            System.Windows.Automation.AutomationProperties.SetName(abSwitch, "Hear without EQ, to compare");
+            var abText = K.T("Hear without EQ", K.FsBody, "Text"); abText.VerticalAlignment = VerticalAlignment.Center; abText.Margin = new Thickness(K.S3, 0, 0, 0);
+            abText.TextWrapping = TextWrapping.NoWrap;
+            var ab = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
+            ab.Children.Add(abSwitch); ab.Children.Add(abText);
+            abSwitch.Checked += (o, e) => { if (!silent) SetBypass(true); };
+            abSwitch.Unchecked += (o, e) => { if (!silent) SetBypass(false); };
+            abRow = ab;
+            cc.Children.Add(Toolbar(pr, ab));
+
+            // inline "Save as" / "Rename" editor, directly under the preset picker
+            var nr = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, K.S3) };
+            nameBox = new TextBox { Width = 220, MaxLength = EqPresets.MaxNameLength, Margin = new Thickness(0, 0, K.S2, K.S1) };
             System.Windows.Automation.AutomationProperties.SetName(nameBox, "Preset name");
             nameBox.KeyDown += (o, e) => { if (e.Key == Key.Enter) { FinishName(); e.Handled = true; } else if (e.Key == Key.Escape) { CancelName(); e.Handled = true; } };
-            nameOk = K.Btn("Save", "AccentBtn", (o, e) => FinishName()); nameOk.Margin = new Thickness(K.S2, 0, 0, 0);
-            var nameCancel = K.Btn("Cancel", null, (o, e) => CancelName()); nameCancel.Margin = new Thickness(K.S2, 0, 0, 0);
+            nameOk = K.Btn("Save", "AccentBtn", (o, e) => FinishName()); nameOk.Margin = new Thickness(0, 0, K.S2, K.S1);
+            var nameCancel = K.Btn("Cancel", null, (o, e) => CancelName()); nameCancel.Margin = new Thickness(0, 0, 0, K.S1);
             nr.Children.Add(nameBox); nr.Children.Add(nameOk); nr.Children.Add(nameCancel);
-            Grid.SetColumn(nr, 1); nameRow.Children.Add(nr);
+            nameRow = nr;
             nameRow.Visibility = Visibility.Collapsed;
-            pc.Children.Add(nameRow);
-            presetNote = K.Note("", true); presetNote.Visibility = Visibility.Collapsed;
-            pc.Children.Add(presetNote);
-            editor.Children.Add(K.Card(pc));
+            cc.Children.Add(nameRow);
+            presetNote = K.Note("", false); presetNote.Margin = new Thickness(0, 0, 0, K.S3); presetNote.Visibility = Visibility.Collapsed;
+            cc.Children.Add(presetNote);
+
+            cc.Children.Add(curve);
+            curve.Changed += () => OnEdited(false, true);
+            curve.Committed += () => OnEdited(true, true);
+            curve.SelectionChanged += MarkSelectedBox;
+
+            for (int i = 0; i < 10; i++)
+            {
+                graphicBoxes.ColumnDefinitions.Add(new ColumnDefinition());
+                int idx = i, hz = EqualizerApo.Bands[i];
+                var tb = NumberBox(hz >= 1000 ? (hz / 1000) + " kHz" : hz + " Hz", v => { cur.Gains[idx] = ClampDb(v); }, () => curve.Select(idx));
+                tb.Margin = new Thickness(2, 0, 2, 0);
+                gainBoxes[i] = tb;
+                Grid.SetColumn(tb, i); graphicBoxes.Children.Add(tb);
+            }
+            // the boxes line up under the band columns of the plot; in a narrow card they get a smaller font and gap so
+            // "+5.5" keeps some air inside its box
+            graphicBoxes.Margin = new Thickness(UiEqCurve.PadL, K.S2, UiEqCurve.PadR, 0);
+            int boxesTight = -1;
+            graphicBoxes.SizeChanged += (o, e) =>
+            {
+                int t = e.NewSize.Width < 480 ? 1 : 0;
+                if (t == boxesTight) return;
+                boxesTight = t;
+                foreach (var b in gainBoxes) { b.FontSize = t == 1 ? 11 : K.FsSmall; b.Margin = t == 1 ? new Thickness(1, 0, 1, 0) : new Thickness(2, 0, 2, 0); }
+            };
+            cc.Children.Add(graphicBoxes);
+            var gl = K.Note("Values in dB. Double-click a point to set it back to 0; arrow keys work too.", false);
+            gl.Margin = new Thickness(UiEqCurve.PadL, K.S3, 0, 0);
+            graphicBoxes.Tag = gl;
+            cc.Children.Add(gl);
+
+            paramPanel.Margin = new Thickness(0, K.S4, 0, 0);
+            paramPanel.Children.Add(ParamHeader());
+            paramPanel.Children.Add(paramRows);
+            addBand = K.IconBtn(G.Add, "Add filter", null, (o, e) => AddBand());
+            addBand.HorizontalAlignment = HorizontalAlignment.Left; addBand.Margin = new Thickness(0, K.S3, 0, 0);
+            paramPanel.Children.Add(addBand);
+            paramPanel.Children.Add(K.Note("Drag a point to move it. The mouse wheel over a point changes its width (Q).", false));
+            paramPanel.Visibility = Visibility.Collapsed;
+            cc.Children.Add(paramPanel);
+            editor.Children.Add(K.Card(cc));
 
             // ---------------------------------------------------------------- boost
             var bc = new StackPanel();
-            // the risk is said once: the pill (details on hover) and one short line under the slider
+            // the pill says the risk at a glance (details on hover); the line under the slider says what to do
             bc.Children.Add(K.CardHeader("Boost", "Makes everything louder.", riskHost));
             boost = new Slider { Minimum = EqualizerApo.MinBoostDb, Maximum = EqualizerApo.MaxBoostDb, SmallChange = 0.5, LargeChange = 3, TickFrequency = 0.5, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
             System.Windows.Automation.AutomationProperties.SetName(boost, "Boost in decibels");
@@ -262,9 +274,15 @@ namespace OpenPeriph
                 OnEdited(true, false);
             };
             bc.Children.Add(K.Row("Amount", null, K.SliderRow(boost, boostVal)));
-            var warn = K.Note("Start at 0 and raise slowly - loud audio can damage hearing.", true);
-            warn.ToolTip = EqualizerApo.NoLimiterNote;
-            bc.Children.Add(warn);
+            var rl = new Grid { ToolTip = EqualizerApo.NoLimiterNote };
+            rl.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rl.ColumnDefinitions.Add(new ColumnDefinition());
+            riskGlyph = K.Glyph(G.Info, 12, "TextFaint"); riskGlyph.VerticalAlignment = VerticalAlignment.Top; riskGlyph.Margin = new Thickness(0, 2, K.S2, 0);
+            riskText = K.T("", K.FsSmall, "TextFaint");
+            rl.Children.Add(riskGlyph);
+            Grid.SetColumn(riskText, 1); rl.Children.Add(riskText);
+            K.Indent(rl, new Thickness(0, K.S2, 0, 0));
+            bc.Children.Add(rl);
             bc.Children.Add(configNotes);
             editor.Children.Add(K.Card(bc));
 
@@ -273,10 +291,76 @@ namespace OpenPeriph
             ShowSettings();
         }
 
+        /// <summary>Card header like K.CardHeader / K.CardHeaderAccent, but it hands out its title and description so the
+        /// page can change them (the description hides while empty).</summary>
+        static FrameworkElement Header(string title, bool accent, UIElement right, out TextBlock titleText, out TextBlock desc)
+        {
+            var g = new Grid { Margin = new Thickness(0, 0, 0, K.S4) };
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+            titleText = K.T(title, K.FsCard, "Text", FontWeights.SemiBold);
+            if (accent)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                var tick = K.GradientBar(4, 16); tick.Margin = new Thickness(0, 0, K.S2, 0); tick.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(tick); row.Children.Add(titleText);
+                sp.Children.Add(row);
+            }
+            else sp.Children.Add(titleText);
+            desc = K.T("", K.FsSmall, "TextDim"); desc.Margin = new Thickness(0, K.S1, 0, 0);
+            var d = desc;
+            System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
+                .AddValueChanged(d, (o, e) => d.Visibility = string.IsNullOrEmpty(d.Text) ? Visibility.Collapsed : Visibility.Visible);
+            d.Visibility = Visibility.Collapsed;
+            sp.Children.Add(desc);
+            g.Children.Add(sp);
+            if (right != null)
+            {
+                var fe = (FrameworkElement)right;
+                Grid.SetColumn(fe, 1);
+                fe.VerticalAlignment = VerticalAlignment.Top;
+                fe.Margin = new Thickness(K.S3, 0, 0, 0);
+                g.Children.Add(fe);
+            }
+            return g;
+        }
+
+        /// <summary>Two groups on one line (left, and right-aligned), or stacked when the card is too narrow for both.</summary>
+        static FrameworkElement Toolbar(FrameworkElement left, FrameworkElement right)
+        {
+            var g = new Grid { Margin = new Thickness(0, 0, 0, K.S2) };
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            left.HorizontalAlignment = HorizontalAlignment.Left;
+            g.Children.Add(left); g.Children.Add(right);
+            Action place = () =>
+            {
+                bool one = g.ActualWidth >= left.DesiredSize.Width + right.DesiredSize.Width + K.S6;
+                Grid.SetRow(right, one ? 0 : 1); Grid.SetColumn(right, one ? 1 : 0);
+                right.HorizontalAlignment = one ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+                right.Margin = new Thickness(0, one ? 0 : K.S3, 0, 0);
+            };
+            place();
+            g.SizeChanged += (o, e) => place();
+            return g;
+        }
+
+        /// <summary>Simple mode: the box of the selected band gets the accent border, so the curve and the boxes read as one.</summary>
+        void MarkSelectedBox()
+        {
+            int sel = curve.Parametric ? -1 : curve.Selected;
+            for (int i = 0; i < gainBoxes.Length; i++)
+            {
+                if (i == sel) { gainBoxes[i].SetResourceReference(Control.BorderBrushProperty, "Accent"); gainBoxes[i].SetResourceReference(Control.BackgroundProperty, "AccentSoft"); }
+                else { gainBoxes[i].ClearValue(Control.BorderBrushProperty); gainBoxes[i].ClearValue(Control.BackgroundProperty); }
+            }
+        }
+
         public override bool ShowsDot { get { return false; } }
         public override bool Busy { get { return loading; } }
-
-        const double PlotLeft = 36;   // UiEqCurve's left padding: the number boxes line up under the band columns
 
         static MenuItem MenuEntry(ContextMenu menu, string glyph, string text, RoutedEventHandler click)
         {
@@ -289,7 +373,7 @@ namespace OpenPeriph
         /// <summary>Small numeric box: commits on Enter or when focus leaves; Up/Down step 0.5.</summary>
         TextBox NumberBox(string name, Action<double> commit, Action focused)
         {
-            var tb = new TextBox { FontSize = K.FsSmall, Padding = new Thickness(2, 4, 2, 4), TextAlignment = TextAlignment.Center, MinWidth = 0 };
+            var tb = new TextBox { FontSize = K.FsSmall, Padding = new Thickness(3, 4, 3, 4), TextAlignment = TextAlignment.Center, MinWidth = 0 };
             System.Windows.Automation.AutomationProperties.SetName(tb, name);
             tb.ToolTip = name;
             Action go = () =>
@@ -406,8 +490,8 @@ namespace OpenPeriph
                     outputs.Items.Clear();
                     foreach (var e in outs)
                     {
-                        string text = e.DisplayName + (e.IsActive ? "" : " - not connected");
-                        var it = K.ComboItem(text, e, e.DisplayName + (e.IsDefault ? "\nDefault playback device" : "") + (e.ApoEnabled ? "\nEqualizer APO is enabled here" : ""));
+                        string text = K.DisplayName(e.DisplayName) + (e.IsActive ? "" : " - not connected");
+                        var it = K.ComboItemTrimmed(text, e, e.DisplayName + (e.IsDefault ? "\nDefault playback device" : "") + (e.ApoEnabled ? "\nEqualizer APO is enabled here" : ""));
                         outputs.Items.Add(it);
                         if (s.Ep != null && e.Guid == s.Ep.Guid) outputs.SelectedItem = it;
                     }
@@ -434,7 +518,7 @@ namespace OpenPeriph
             }, CancellationToken.None, TaskContinuationOptions.None, ui);
         }
 
-        /// <summary>Worker thread: status, what OpenPeriph applied, config.txt notes (all read-only).</summary>
+        /// <summary>Worker thread: status, what Perifericious applied, config.txt notes (all read-only).</summary>
         void ReadEndpoint(Snapshot s)
         {
             if (demo) { s.Status = ApoStatus.Ready; s.Notes = new List<string>(); return; }
@@ -473,68 +557,84 @@ namespace OpenPeriph
         {
             string label = ep == null ? null : ep.DisplayName;
             bool ready = status == ApoStatus.Ready;
+            bool none = outs.Count == 0 && !demo;
             HeaderRight.Children.Clear();
             Border pill;
             if (demo) pill = K.Pill(null, "Demo: nothing is written", "TextDim", "NeutralSoft");
-            else if (ready && eqOn) pill = K.Pill(G.Check, bypass ? "Bypassed" : "On", bypass ? "Warn" : "Good", bypass ? "WarnSoft" : "GoodSoft");
+            else if (ready && eqOn) pill = K.Pill(bypass ? G.Compare : G.Check, bypass ? "Bypassed" : "On", bypass ? "Warn" : "Good", bypass ? "WarnSoft" : "GoodSoft");
             else if (ready) pill = K.Pill(null, "Off", "TextDim", "NeutralSoft");
             else pill = K.Pill(G.Warning, status == ApoStatus.NotInstalled ? "Needs Equalizer APO" : "Not set up", "Warn", "WarnSoft");
             HeaderRight.Children.Add(pill);
 
-            if (outs.Count == 0 && !demo)
-                statusNote.Text = "Windows has no active playback device right now.";
-            else if (demo) statusNote.Text = "Demo mode: the page behaves as if Equalizer APO were set up. Nothing is written.";
-            else statusNote.Text = ready ? (eqOn ? "Equalizer APO is processing this device." : "Equalizer APO is ready for this device. Switch the EQ on to use it.")
+            // no playback device at all: a calm empty state instead of an empty, disabled picker
+            deviceRow.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
+            noOutputs.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+            if (demo) statusNote.Text = "Demo mode: the page acts as if Equalizer APO were set up. Nothing is written.";
+            else statusNote.Text = ready ? (eqOn ? "Equalizer APO is processing this device. It keeps working after you close Perifericious."
+                                                 : "Equalizer APO is ready for this device. Switch the EQ on to use it.")
                                          : EqualizerApo.Describe(status, label);
             statusNote.SetResourceReference(TextBlock.ForegroundProperty, ready || demo ? "TextFaint" : "TextDim");
 
             bool showSetup = !demo && !ready;
             setupCard.Visibility = showSetup ? Visibility.Visible : Visibility.Collapsed;
             // the setup card below already says what is missing: no second copy of it under the device picker
-            statusNote.Visibility = showSetup && outs.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+            statusNote.Visibility = showSetup || none ? Visibility.Collapsed : Visibility.Visible;
             editor.Visibility = ready || demo ? Visibility.Visible : Visibility.Collapsed;
-            eqRow.Visibility = abRow.Visibility = persistNote.Visibility = ready || demo ? Visibility.Visible : Visibility.Collapsed;
+            eqRow.Visibility = ready || demo ? Visibility.Visible : Visibility.Collapsed;
             silent = true;
             try { eqSwitch.IsChecked = eqOn; abSwitch.IsChecked = bypass; }
             finally { silent = false; }
-            eqState.Text = eqOn ? (bypass ? "On, bypassed for comparison" : "On") : "Off";
+            eqState.Text = eqOn ? (bypass ? "EQ bypassed" : "EQ on") : "EQ off";
             abSwitch.IsEnabled = eqOn;
+            abRow.ToolTip = eqOn ? null : "Switch the EQ on first";
+            ToolTipService.SetShowOnDisabled(abRow, true);
             if (showSetup) BuildSetup(label);
         }
 
         void BuildSetup(string label)
         {
             steps.Children.Clear();
-            if (status == ApoStatus.EnhancementsDisabled)
+            bool enh = status == ApoStatus.EnhancementsDisabled;
+            int at = status == ApoStatus.NotInstalled ? 0 : status == ApoStatus.NotEnabledOnDevice ? 1 : 3;
+            // one primary action: the download while Equalizer APO is missing, "Check again" once it is installed
+            download.Visibility = setupNote.Visibility = steps.Visibility = enh ? Visibility.Collapsed : Visibility.Visible;
+            if (at == 0 && !enh) { download.SetResourceReference(FrameworkElement.StyleProperty, "AccentBtn"); again.ClearValue(FrameworkElement.StyleProperty); }
+            else { download.ClearValue(FrameworkElement.StyleProperty); again.SetResourceReference(FrameworkElement.StyleProperty, "AccentBtn"); }
+            if (enh)
             {
                 setupTitle.Text = "Turn on audio enhancements";
                 setupText.Text = EqualizerApo.Describe(status, label);
-                download.Visibility = Visibility.Collapsed;
                 return;
             }
-            download.Visibility = Visibility.Visible;
             setupTitle.Text = status == ApoStatus.NotInstalled ? "Set up Equalizer APO" : "Enable Equalizer APO for this device";
             setupText.Text = status == ApoStatus.NotInstalled
-                ? "Free, open-source. Takes a few minutes, once."
+                ? "Free and open source. Takes a few minutes, once."
                 : status == ApoStatus.DeviceNotFound ? "Pick a playback device above, or connect your headset."
                 : "Equalizer APO is installed, but this device is not ticked in its Configurator yet.";
-            int at = status == ApoStatus.NotInstalled ? 0 : status == ApoStatus.NotEnabledOnDevice ? 1 : 3;
             var lines = ApoSetupGuide.Steps(label);
             for (int i = 0; i < lines.Length; i++)
             {
-                var g = new Grid { Margin = new Thickness(0, K.S1, 0, K.S1) };
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+                bool done = i < at, now = i == at, last = i == lines.Length - 1;
+                var g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28 + K.S3) });
                 g.ColumnDefinitions.Add(new ColumnDefinition());
-                bool done = i < at, now = i == at;
-                var n = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
-                n.SetResourceReference(Border.BackgroundProperty, done ? "GoodSoft" : now ? "Accent" : "NeutralSoft");
-                var nt = done ? K.Glyph(G.Check, 11, "Good") : K.T((i + 1).ToString(Inv), K.FsSmall, now ? "AccentText" : "TextDim", FontWeights.SemiBold);
+                // stepper: a 28 px badge per step, joined by a thin line down to the next one
+                if (!last)
+                {
+                    var join = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(13, 28 + K.S1, 0, K.S1), CornerRadius = new CornerRadius(1) };
+                    join.SetResourceReference(Border.BackgroundProperty, done ? "Good" : "StrokeStrong");
+                    if (done) join.Opacity = 0.5;
+                    g.Children.Add(join);
+                }
+                var n = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
+                n.SetResourceReference(Border.BackgroundProperty, done ? "GoodSoft" : now ? "AccentGradientD" : "NeutralSoft");
+                if (!done && !now) { n.BorderThickness = new Thickness(1); n.SetResourceReference(Border.BorderBrushProperty, "StrokeStrong"); }
+                var nt = done ? K.Glyph(G.Check, 12, "Good") : K.T((i + 1).ToString(Inv), K.FsSmall, now ? "OnGradient" : "TextDim", FontWeights.Bold);
                 nt.HorizontalAlignment = HorizontalAlignment.Center; nt.VerticalAlignment = VerticalAlignment.Center;
                 n.Child = nt;
                 g.Children.Add(n);
-                var t = K.T(lines[i], K.FsBody, done ? "TextFaint" : now ? "Text" : "TextDim");
-                t.Margin = new Thickness(0, 3, 0, 0);
-                t.ToolTip = i == 0 ? "OpenPeriph never downloads or installs anything itself." : null;
+                var t = K.T(lines[i], K.FsBody, done ? "TextFaint" : now ? "Text" : "TextDim", now ? FontWeights.SemiBold : FontWeights.Normal);
+                t.Margin = new Thickness(0, 5, 0, last ? 0 : K.S6);
                 Grid.SetColumn(t, 1); g.Children.Add(t);
                 steps.Children.Add(g);
             }
@@ -547,6 +647,7 @@ namespace OpenPeriph
             graphicBoxes.Visibility = ((FrameworkElement)graphicBoxes.Tag).Visibility = parametric ? Visibility.Collapsed : Visibility.Visible;
             paramPanel.Visibility = parametric ? Visibility.Visible : Visibility.Collapsed;
             ShowSettings();
+            MarkSelectedBox();
         }
 
         /// <summary>Something in cur changed. commit: write soon (else live preview only). fromCurve: the user shaped the
@@ -574,8 +675,8 @@ namespace OpenPeriph
                 addBand.IsEnabled = cur.Bands.Count < EqualizerApo.MaxParametric;
                 addBand.ToolTip = addBand.IsEnabled ? "Add a peak filter at 1 kHz" : "Equalizer APO takes up to " + EqualizerApo.MaxParametric + " filters";
                 curveHint.Text = curve.Parametric
-                    ? (cur.Bands.Count == 0 ? "No filters yet. Add one below; they work on top of the graphic bands." : cur.Bands.Count + " of " + EqualizerApo.MaxParametric + " filters, on top of the graphic bands (small dots).")
-                    : "Drag a point up or down, or type a value below." + (cur.Bands.Count > 0 ? " (" + cur.Bands.Count + " extra filter" + (cur.Bands.Count == 1 ? "" : "s") + " in Parametric)" : "");
+                    ? (cur.Bands.Count == 0 ? "No filters yet. Add one below: filters work on top of the 10 bands." : cur.Bands.Count + " of " + EqualizerApo.MaxParametric + " filters, on top of the 10 bands (the small dots).")
+                    : "Drag a point up or down, or type a value below." + (cur.Bands.Count > 0 ? " (" + cur.Bands.Count + " extra filter" + (cur.Bands.Count == 1 ? "" : "s") + " in Advanced)" : "");
                 SyncPresetBox();
             }
             finally { silent = false; }
@@ -592,25 +693,40 @@ namespace OpenPeriph
             EqHeadroom h;
             try { h = EqMath.Analyze(cur); } catch { return; }
             riskHost.Child = h.Risk == EqClipRisk.None ? K.Pill(G.Check, "No clipping", "Good", "GoodSoft")
-                           : h.Risk == EqClipRisk.Low ? K.Pill(null, "Loud peaks may distort", "Warn", "WarnSoft")
+                           : h.Risk == EqClipRisk.Low ? K.Pill(G.Warning, "Loud peaks may distort", "Warn", "WarnSoft")
                            : K.Pill(G.Warning, "Will distort when loud", "Bad", "BadSoft");
             riskHost.ToolTip = h.Summary + "\n" + EqualizerApo.NoLimiterNote + "\n(Preamp " + h.PreampDb.ToString("0.##", Inv) + " dB, EQ peak +" + h.PeakDb.ToString("0.##", Inv) + " dB)";
+            // one line under the slider says what to do. The pill already warns, so the line stays a quiet note, except
+            // at the level that can hurt (then it keeps the pill's colour)
+            bool high = h.Risk != EqClipRisk.None && h.Risk != EqClipRisk.Low;
+            string fg = high ? "Bad" : "TextFaint";
+            riskGlyph.Text = high ? G.Warning : G.Info;
+            riskGlyph.SetResourceReference(TextBlock.ForegroundProperty, fg);
+            riskText.SetResourceReference(TextBlock.ForegroundProperty, fg);
+            riskText.Text = h.Risk == EqClipRisk.None ? "Start at 0 and raise it slowly. Loud audio can damage hearing."
+                          : h.Risk == EqClipRisk.Low ? "Raise it slowly. If loud parts crackle, turn it down a little."
+                          : "Loud parts will crackle, and this level can hurt your ears. Try +3 dB or less.";
         }
 
-        // ---- parametric rows
+        // ---- parametric rows (Advanced): badge in the point's colour, type, frequency, gain, width, remove
         static FrameworkElement ParamHeader()
         {
             var g = ParamGrid();
-            string[] heads = { "#", "Type", "Frequency (Hz)", "Gain (dB)", "Q (width)" };
-            for (int i = 0; i < heads.Length; i++) { var c = K.Caption(heads[i]); c.Margin = new Thickness(i == 0 ? 0 : 2, 0, 0, K.S1); Grid.SetColumn(c, i); g.Children.Add(c); }
+            string[] heads = { "", "Type", "Frequency", "Gain", "Width (Q)" };
+            for (int i = 1; i < heads.Length; i++) { var c = K.Caption(heads[i]); c.Margin = new Thickness(2, 0, 0, K.S1); Grid.SetColumn(c, i); g.Children.Add(c); }
             return g;
         }
 
         static Grid ParamGrid()
         {
+            // proportional columns with caps; a near-zero filler column takes what is left in a wide card, so the rows
+            // fit a compact window and do not sprawl in a wide one
             var g = new Grid();
-            foreach (var w in new double[] { 28, 128, 104, 80, 80, 40 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
-            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28 + K.S2) });
+            double[] weight = { 1.5, 1.1, 1, 1 }, max = { 170, 124, 110, 110 };
+            for (int i = 0; i < weight.Length; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight[i], GridUnitType.Star), MinWidth = 64, MaxWidth = max[i] });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.001, GridUnitType.Star) });
             return g;
         }
 
@@ -621,8 +737,12 @@ namespace OpenPeriph
             {
                 int idx = i;
                 var g = ParamGrid(); g.Margin = new Thickness(0, 2, 0, 2);
-                var num = K.T((i + 1).ToString(Inv), K.FsSmall, "TextDim"); num.VerticalAlignment = VerticalAlignment.Center;
-                g.Children.Add(num);
+                var badge = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+                badge.ToolTip = "Filter " + (i + 1) + ": the point with this number on the curve";
+                var num = K.T((i + 1).ToString(Inv), K.FsSmall, "OnGradient", FontWeights.Bold);
+                num.HorizontalAlignment = HorizontalAlignment.Center; num.VerticalAlignment = VerticalAlignment.Center;
+                badge.Child = num;
+                g.Children.Add(badge);
                 var type = new ComboBox { MinWidth = 0, Margin = new Thickness(0, 0, K.S2, 0) };
                 System.Windows.Automation.AutomationProperties.SetName(type, "Filter " + (i + 1) + " type");
                 type.Items.Add(K.ComboItem("Peak", EqFilterType.Peak, "Raises or lowers a band around the frequency"));
@@ -637,6 +757,7 @@ namespace OpenPeriph
                 int col = 2;
                 foreach (var tb in new[] { f, gn, q }) { tb.Margin = new Thickness(0, 0, K.S2, 0); Grid.SetColumn(tb, col++); g.Children.Add(tb); }
                 var del = K.GlyphBtn(G.Delete, "Remove filter " + (i + 1), (o, e) => { if (idx < cur.Bands.Count) { cur.Bands.RemoveAt(idx); OnEdited(true, true); } });
+                del.SetResourceReference(Control.ForegroundProperty, "TextDim");
                 Grid.SetColumn(del, 5); g.Children.Add(del);
                 paramRows.Children.Add(g);
             }
@@ -656,6 +777,10 @@ namespace OpenPeriph
                 if (!boxes[2].IsKeyboardFocused) boxes[2].Text = b.Q.ToString("0.###", Inv);
                 var type = g.Children.OfType<ComboBox>().First();
                 if (type.SelectedIndex != (int)b.Type) { bool was = silent; silent = true; type.SelectedIndex = (int)b.Type; silent = was; }
+                // the badge takes the colour of its point on the curve (it follows the frequency)
+                var badge = g.Children.OfType<Border>().First();
+                var fill = new System.Windows.Media.SolidColorBrush(UiEqCurve.ColorAtHz(b.FreqHz)); fill.Freeze();
+                badge.Background = fill;
             }
         }
 

@@ -117,7 +117,7 @@ Sources:
 | `void SetStaticColor(Color c, int brightness)` | Static, same colour in all 4 zones. |
 | `void Off()` | LLT off frame. |
 | `bool ReapplyLast()` | re-sends `LastSet` (e.g. "turn back on" after Off); false when nothing was set in this session. |
-| `FourZoneState LastSet` | what OpenPeriph last wrote in this process (`Off, Effect, Speed, Brightness, Zones, Direction, SetAt`), or null. |
+| `FourZoneState LastSet` | what Perifericious last wrote in this process (`Off, Effect, Speed, Brightness, Zones, Direction, SetAt`), or null. |
 | `bool CanReadState` | always false. |
 | `static byte[] EncodeState(...)`, `static byte[] EncodeOff()` | pure encoders (used by the dry-run tests). |
 | `const MinSpeed 1, MaxSpeed 4, MinBrightness 1, MaxBrightness 2, ZoneCount 4, ReportLen 33, ReportId 0xCC` | |
@@ -127,8 +127,8 @@ Sources:
 
 ## Write-only: what the UI must show
 No source reads the 4-zone state (no GetFeature request exists in LLT, L5P or OpenRGB), and this module never sends one. The keyboard's
-current lighting (set by Fn+Space, Vantage, or before OpenPeriph started) is **unknown**. The UI must label values as
-"last set by OpenPeriph" (from `LastSet`, with `SetAt`) and show nothing / "unknown" when `LastSet` is null. There is no undo of the
+current lighting (set by Fn+Space, Vantage, or before Perifericious started) is **unknown**. The UI must label values as
+"last set by Perifericious" (from `LastSet`, with `SetAt`) and show nothing / "unknown" when `LastSet` is null. There is no undo of the
 pre-existing state: it cannot be read, so it cannot be restored.
 
 ## Detection safety
@@ -140,7 +140,7 @@ The dry-run test asserts `IsPresent() == false` on this machine.
 
 ## Caveats
 - LLT first takes lighting ownership through WMI (`LenovoGameZoneData.SetLightControlOwner(1)`) and refuses while Vantage is running.
-  OpenPeriph does not call WMI. If writes appear to do nothing, Lenovo Vantage (or the BIOS/EC) probably owns the lights.
+  Perifericious does not call WMI. If writes appear to do nothing, Lenovo Vantage (or the BIOS/EC) probably owns the lights.
 - Hardware Fn+Space changes are not reported to the host.
 
 ## Tests

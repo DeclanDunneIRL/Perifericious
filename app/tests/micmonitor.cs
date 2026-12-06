@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
-using OpenPeriph;
+using Perifericious;
 
 // Sidetone boost (src\Audio\MicMonitor.cs).
 //   build.ps1 -Test micmonitor -Src Audio\MicMonitor.cs

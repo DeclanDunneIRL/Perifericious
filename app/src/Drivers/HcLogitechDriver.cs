@@ -4,7 +4,7 @@
 // Detect/Open: HeadsetControlBase.cs.
 using System.Collections.Generic;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class HcLogitechDriver : HeadsetControlDriverBase
     {

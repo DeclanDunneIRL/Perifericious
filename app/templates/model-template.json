@@ -1,5 +1,5 @@
 {
-  "$comment": "TEMPLATE. Copy to devices\\<driver>\\<name>.json (built in, rebuild) or to a 'devices' folder next to OpenPeriph.exe / %APPDATA%\\OpenPeriph\\devices (no rebuild; always shown as Untested). Keys allowed in every pack: driver, vendor, name, kind, vid, verified_on_hardware, source, capabilities, notes, comment, $comment, $schema. Each driver adds its own keys (docs\\ADDING-DEVICES.md lists them); any other key makes the entry be skipped with a reason. Numbers may be written as 1234 or \"0x04D2\". This example adds two Logitech HID++ mice; replace every value.",
+  "$comment": "TEMPLATE. Copy to devices\\<driver>\\<name>.json (built in, rebuild) or to a 'devices' folder next to Perifericious.exe / %APPDATA%\\Perifericious\\devices (no rebuild; always shown as Untested). Keys allowed in every pack: driver, vendor, name, kind, vid, verified_on_hardware, source, capabilities, notes, comment, $comment, $schema. Each driver adds its own keys (docs\\ADDING-DEVICES.md lists them); any other key makes the entry be skipped with a reason. Numbers may be written as 1234 or \"0x04D2\". This example adds two Logitech HID++ mice; replace every value.",
   "driver": "logitech-hidpp",
   "vendor": "Logitech",
   "kind": "mouse",

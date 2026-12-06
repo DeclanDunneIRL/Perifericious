@@ -19,7 +19,7 @@ using System.Linq;
 using System.Text;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>Protocol family = one port of one HeadsetControl device class.</summary>
     public enum HcFamily
@@ -136,7 +136,7 @@ namespace OpenPeriph
             return percent;
         }
 
-        /// <summary>OpenPeriph percent (0-100) -> HeadsetControl sidetone level (0-128), rounded.</summary>
+        /// <summary>Perifericious percent (0-100) -> HeadsetControl sidetone level (0-128), rounded.</summary>
         public static int PercentToLevel(int percent) { return (Math.Max(0, Math.Min(100, percent)) * 128 + 50) / 100; }
 
         /// <summary>HeadsetControl level (0-128) -> percent, rounded.</summary>

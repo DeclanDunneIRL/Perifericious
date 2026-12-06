@@ -1,4 +1,4 @@
-// Core\Capabilities.cs - the device model of OpenPeriph (C# 5): IDevice plus one small interface per feature.
+// Core\Capabilities.cs - the device model of Perifericious (C# 5): IDevice plus one small interface per feature.
 // A device offers a capability only when the hardware has it. Always ask with device.Cap<T>() (see DeviceCaps): it works for
 // devices that implement the interface directly and for adapters that hand out capability objects (ICapabilityProvider).
 //
@@ -13,7 +13,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>A value read from a device, with an explicit known/unknown state (the *Known discipline of HeadsetStatus).</summary>
     public struct Reading<T>
@@ -133,7 +133,7 @@ namespace OpenPeriph
         int MinLevel { get; }
         int MaxLevel { get; }
         string[] Directions { get; }
-        /// <summary>What OpenPeriph last set in this process (the protocol is write-only); unknown before the first write.</summary>
+        /// <summary>What Perifericious last set in this process (the protocol is write-only); unknown before the first write.</summary>
         Reading<string> LastSet { get; }
         void SetEffect(string effect, int speed, int level, Color[] zones, string direction);
         void LightsOff();
@@ -209,7 +209,7 @@ namespace OpenPeriph
         string AudioDeviceName { get; }
     }
 
-    /// <summary>Whether OpenPeriph (software mode) or the device itself (hardware mode) currently controls it (read-only).</summary>
+    /// <summary>Whether Perifericious (software mode) or the device itself (hardware mode) currently controls it (read-only).</summary>
     public interface IControlMode { Reading<bool> ReadAppControl(); }
 
     /// <summary>Everything a live test may change, captured raw so it can be put back exactly (used by test-driverkit --live).</summary>

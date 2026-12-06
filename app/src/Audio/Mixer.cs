@@ -22,7 +22,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>One active audio endpoint (snapshot).</summary>
     public sealed class AudioEndpointInfo
@@ -142,7 +142,7 @@ namespace OpenPeriph
 
         public Mixer()
         {
-            worker = new MtaWorker("OpenPeriph audio");
+            worker = new MtaWorker("Perifericious audio");
             worker.PostError = e => Debug.WriteLine("Mixer: " + e.Message);
             try
             {

@@ -4,13 +4,13 @@
 // System/Devices.cs (GetRGBKeyboard); 4JX/L5P-Keyboard-RGB driver/src/lib.rs (KNOWN_DEVICE_INFOS, build_payload).
 // Detect : passive - LegionKeyboard4Zone.IsCandidate (VID 048D, C9xx, 33-byte feature report, vendor page 0xFF89 or none,
 //          never a Spectrum PID or a PID that also has a 960-byte Spectrum collection).
-// Open   : handle only, nothing is sent. The protocol is WRITE-ONLY: colours are never readable (LastSet = what OpenPeriph wrote).
+// Open   : handle only, nothing is sent. The protocol is WRITE-ONLY: colours are never readable (LastSet = what Perifericious wrote).
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class Legion4ZoneDriver : IDeviceDriver, IFrameVectors, IUsesModelPacks, IDemoSource
     {
@@ -68,7 +68,7 @@ namespace OpenPeriph
             public int MinLevel { get { return LegionKeyboard4Zone.MinBrightness; } }
             public int MaxLevel { get { return LegionKeyboard4Zone.MaxBrightness; } }
             public string[] Directions { get { return new[] { "LeftToRight", "RightToLeft" }; } }
-            public Reading<string> LastSet { get { return last == null ? Reading<string>.Unknown("not set by OpenPeriph yet") : Reading<string>.Of("last set by OpenPeriph: " + last); } }
+            public Reading<string> LastSet { get { return last == null ? Reading<string>.Unknown("not set by Perifericious yet") : Reading<string>.Of("last set by Perifericious: " + last); } }
             public void SetEffect(string effect, int speed, int level, Color[] zones, string direction) { last = effect + " speed " + speed + " level " + level; }
             public void LightsOff() { last = "Off"; }
         }
@@ -150,7 +150,7 @@ namespace OpenPeriph
         public string[] Directions { get { return new[] { "LeftToRight", "RightToLeft" }; } }
         public Reading<string> LastSet
         {
-            get { var l = kb.LastSet; return l == null ? Reading<string>.Unknown("not set by OpenPeriph yet") : Reading<string>.Of("last set by OpenPeriph: " + l); }
+            get { var l = kb.LastSet; return l == null ? Reading<string>.Unknown("not set by Perifericious yet") : Reading<string>.Of("last set by Perifericious: " + l); }
         }
         public void SetEffect(string effect, int speed, int level, Color[] zones, string direction)
         {

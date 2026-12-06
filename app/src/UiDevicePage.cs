@@ -11,8 +11,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     sealed class UiDevicePage : UiPage
     {
@@ -25,6 +27,7 @@ namespace OpenPeriph
         readonly TextBlock stateGlyph, stateTitle, stateMsg;
         readonly Button retry, allow;
         DevState state = DevState.Probing;
+        DeviceHero hero;
         string battery, extraSub;
         bool refreshing;
         DateTime lastRefresh = DateTime.MinValue;
@@ -57,7 +60,9 @@ namespace OpenPeriph
         {
             Id = id; this.reg = reg; this.requestScan = requestScan;
             ui = TaskScheduler.FromCurrentSynchronizationContext();
-            var sp = StateBlock(glyph, "TextFaint", out stateGlyph, out stateTitle, out stateMsg);
+            // long model names ("Legion Pro 5 2024 4-zone keyboard") wrap to a second line in a narrow window, never "..."
+            TitleText.TextWrapping = TextWrapping.Wrap; TitleText.TextTrimming = TextTrimming.None;
+            var sp = StateBlock(glyph, "Accent", out stateGlyph, out stateTitle, out stateMsg);
             retry = K.IconBtn(G.Refresh, "Retry", null, (o, e) => Retry());
             retry.HorizontalAlignment = HorizontalAlignment.Center; retry.Margin = new Thickness(0, K.S4, 0, 0);
             sp.Children.Add(retry);
@@ -80,11 +85,13 @@ namespace OpenPeriph
             p.Device = d; p.Kind = d.Kind;
             p.Name = K.ShortName(d.Model, d.Kind.ToString());
             p.NavTitle = p.Name; p.TitleText.Text = p.Name; p.TitleText.ToolTip = p.Name;
+            p.hero = new DeviceHero(d);
+            p.Body.Children.Add(p.hero.Root);
             p.cards.AddRange(UiCards.For(p, d));
             foreach (var c in p.cards) p.Body.Children.Add(c.Root);
             if (p.cards.Count == 0)
             {
-                var none = K.Card(EmptyState(G.Info, "Nothing to set here", "OpenPeriph shows what this " + K.KindWord(d.Kind) + " reports in the header above."));
+                var none = K.Card(EmptyState(G.Info, "Nothing to set here", "Perifericious shows what this " + K.KindWord(d.Kind) + " reports in the header above."));
                 p.Body.Children.Add(none);
             }
             p.SetTags();
@@ -115,7 +122,7 @@ namespace OpenPeriph
             TitleTags.Children.Clear();
             var m = Model;
             if (Device != null && Device.IsDemo)
-                TitleTags.Children.Add(K.Tag("Demo", "Accent", "AccentSoft", "A pretend device for trying OpenPeriph (--demo). Nothing is sent to any hardware."));
+                TitleTags.Children.Add(K.Tag("Demo", "Accent", "AccentSoft", "A pretend device for trying Perifericious (--demo). Nothing is sent to any hardware."));
             if (m != null && !m.VerifiedOnHardware)
                 TitleTags.Children.Add(K.Tag("Untested model", "TextDim", "NeutralSoft",
                     m.FromLocalFile ? "From a local device file" + (string.IsNullOrEmpty(m.PackFile) ? "" : ": " + m.PackFile) + ". Built from open-source protocol notes; tell us if something is off."
@@ -158,9 +165,9 @@ namespace OpenPeriph
             var m = c.Model;
             UiMainWindow.Ask("Connect to " + Name + "?",
                 "This model comes from a local device file" + (m != null && !string.IsNullOrEmpty(m.PackFile) ? " (" + m.PackFile + ")" : "") +
-                ", not from OpenPeriph itself. It is untested: OpenPeriph will send it the commands of the " + c.DriverId +
+                ", not from Perifericious itself. It is untested: Perifericious will send it the commands of the " + c.DriverId +
                 " driver that the file selects.\n\nOnly continue if you trust the file and it describes this exact device. " +
-                "OpenPeriph asks again next time it starts.",
+                "Perifericious asks again next time it starts.",
                 "Connect", () => { allow.IsEnabled = false; reg.AllowLocal(c.DriverId, c.Key); });
         }
 
@@ -269,33 +276,28 @@ namespace OpenPeriph
             string fw = s.Firmware.Known ? s.Firmware.Value : null;
             if (fw != null) { int comma = fw.IndexOf(','); if (comma > 0) fw = fw.Substring(0, comma); fw = fw.Trim(); }
             Firmware = string.IsNullOrEmpty(fw) ? null : fw;
+            // header: vendor + kind ("Corsair headset") and any extra facts; connection, battery, mic and firmware live in
+            // the hero card right under it
             var parts = new List<string>();
-            if (m != null && !string.IsNullOrEmpty(m.Vendor)) parts.Add(m.Vendor);
-            if (!string.IsNullOrEmpty(d.Route) && !d.IsDemo) parts.Add(d.Route);   // the Demo tag already says it
-            if (!string.IsNullOrEmpty(extraSub)) parts.Add(extraSub);
-            if (Firmware != null) parts.Add("Firmware " + Firmware);
+            string kindWord = K.KindWord(Kind);
+            parts.Add(m != null && !string.IsNullOrEmpty(m.Vendor) ? m.Vendor + " " + kindWord : K.Cap(kindWord));
+            // "Per-key RGB; ISO layout; 101 keys" goes into the hero's Lighting fact; anything else stays here
+            string lightSub = null;
+            const string perKey = "Per-key RGB";
+            if (!string.IsNullOrEmpty(extraSub) && extraSub.StartsWith(perKey, StringComparison.Ordinal))
+                lightSub = extraSub.Substring(perKey.Length).Trim().TrimStart('\u00B7').Trim();
+            else if (!string.IsNullOrEmpty(extraSub)) parts.Add(extraSub);
             string st = d.StateText;
             if (!d.IsDemo && !string.IsNullOrEmpty(st) && st != "Connected") parts.Add(st);
             SubText.Text = string.Join(K.Dot, parts);
 
             HeaderRight.Children.Clear();
             battery = null;
-            if (s.Battery != null)
-            {
-                bool charging = s.Battery.Charging.Known && s.Battery.Charging.Value;
-                if (s.Battery.Percent.Known)
-                {
-                    battery = Math.Round(s.Battery.Percent.Value).ToString("0") + "%";
-                    HeaderRight.Children.Add(BatteryPill(s.Battery.Percent.Value, charging));
-                }
-                else HeaderRight.Children.Add(UnknownBatteryPill(charging, s.Battery.Percent.Why));
-            }
+            if (s.Battery != null && s.Battery.Percent.Known) battery = Math.Round(s.Battery.Percent.Value).ToString("0") + "%";
+            if (hero != null) hero.Show(s.Battery, s.Mic, s.SoftwareMode, Firmware, Kind, lightSub);
 
             ChipRow.Children.Clear();
-            if (s.Mic.Known)
-                ChipRow.Children.Add(Chip(s.Mic.Value ? "Mic muted (boom up)" : "Mic live", s.Mic.Value ? "Warn" : "Good"));
-            if (s.SoftwareMode.HasValue) ChipRow.Children.Add(Chip(s.SoftwareMode.Value ? "Controlled by OpenPeriph" : "Controlled by the " + K.KindWord(Kind), "TextFaint"));
-            ChipRow.Visibility = ChipRow.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ChipRow.Visibility = Visibility.Collapsed;
 
             var errors = new List<string>();
             for (int i = 0; i < cs.Length; i++)
@@ -306,18 +308,6 @@ namespace OpenPeriph
                 catch (Exception ex) { errors.Add(cs[i].Title + ": " + ex.Message); }
             }
             if (errors.Count > 0) ShowError(errors[0]);
-        }
-
-        /// <summary>Header status: a coloured dot + plain text (read-only facts, so nothing that looks like a button).</summary>
-        static FrameworkElement Chip(string text, string dot)
-        {
-            var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, K.S4, 0) };
-            var e = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, K.S2, 0) };
-            e.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dot);
-            sp.Children.Add(e);
-            var t = K.T(text, K.FsSmall, "TextDim"); t.VerticalAlignment = VerticalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap;
-            sp.Children.Add(t);
-            return sp;
         }
 
         void SetState(DevState s, string message)
@@ -333,7 +323,7 @@ namespace OpenPeriph
                 string[] parts = (message ?? "").Split(new[] { '\n' }, 2);
                 stateTitle.Text = parts[0];
                 stateMsg.Text = parts.Length > 1 ? parts[1] : "";
-                stateGlyph.SetResourceReference(TextBlock.ForegroundProperty, s == DevState.Asleep ? "Warn" : "TextFaint");
+                stateGlyph.SetResourceReference(TextBlock.ForegroundProperty, s == DevState.Asleep ? "Warn" : "Accent");
                 retry.Visibility = s == DevState.Probing ? Visibility.Hidden : Visibility.Visible;
                 SubText.Text = s == DevState.Asleep ? "Not answering" : s == DevState.Probing ? "Connecting..." : "Not connected";
                 if (Model != null && !string.IsNullOrEmpty(Model.Vendor)) SubText.Text = Model.Vendor + K.Dot + SubText.Text;
@@ -380,5 +370,207 @@ namespace OpenPeriph
         }
 
         public T FindCard<T>() where T : UiCard { return cards.OfType<T>().FirstOrDefault(); }
+    }
+
+    // ======================================================================== hero card
+    /// <summary>The first card of a device page: a battery ring (or the device's icon when it has no battery) and a row of
+    /// read-only facts (connection, microphone, who is in control, firmware). Nothing in it is clickable.</summary>
+    sealed class DeviceHero
+    {
+        public readonly Border Root;
+        readonly IDevice dev;
+        readonly BatteryRing ring;
+        readonly FrameworkElement tile;
+        readonly WrapPanel facts;
+        readonly string lighting;
+
+        public DeviceHero(IDevice d)
+        {
+            dev = d;
+            // what kind of lighting it has, from its capabilities (a fact, not a setting)
+            var zl = d.Cap<IZoneLighting>();
+            if (d.Cap<IPerKeyEffects>() != null) lighting = "Per-key RGB";
+            else if (zl != null && zl.OnOffOnly) lighting = "On / off";
+            else if (zl != null && zl.Zones != null && zl.Zones.Length > 1) lighting = zl.Zones.Length + " RGB zones";
+            else if (zl != null) lighting = "RGB";
+            else if (d.Cap<IBrightness>() != null) lighting = "Backlight";
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            ring = new BatteryRing(88) { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+            tile = DeviceTile(G.ForKind(d.Kind), 88);
+            g.Children.Add(ring); g.Children.Add(tile);
+            facts = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(K.S6, 0, 0, 0) };
+            Grid.SetColumn(facts, 1); g.Children.Add(facts);
+            facts.SizeChanged += (o, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) Spread(); };
+            Root = K.Card(g);
+            Root.Visibility = Visibility.Collapsed;   // shown with the first read
+        }
+
+        /// <summary>UI thread: show the header values of one read.</summary>
+        public void Show(BatteryReading b, Reading<bool> mic, bool? appControl, string firmware, DeviceKind kind, string lightingSub)
+        {
+            Root.Visibility = Visibility.Visible;
+            ring.Visibility = b != null ? Visibility.Visible : Visibility.Collapsed;
+            tile.Visibility = b != null ? Visibility.Collapsed : Visibility.Visible;
+            if (b != null) ring.Set(b);
+
+            facts.Children.Clear();
+            facts.Children.Add(Fact("Connection", "Connected", "Good", RouteText(), null));
+            if (mic.Known)
+                facts.Children.Add(Fact("Microphone", mic.Value ? "Muted" : "Live", mic.Value ? "Warn" : "Good", mic.Value ? "Boom up" : null, null));
+            if (appControl.HasValue)
+                facts.Children.Add(Fact("In control", appControl.Value ? "Perifericious" : "The " + K.KindWord(kind), null, null,
+                    appControl.Value ? "Perifericious sets this " + K.KindWord(kind) + "'s lighting and settings (software mode)."
+                                     : "The " + K.KindWord(kind) + " uses the settings stored on it (hardware mode)."));
+            if (lighting != null) facts.Children.Add(Fact("Lighting", lighting, null, string.IsNullOrEmpty(lightingSub) ? null : lightingSub, null));
+            if (!string.IsNullOrEmpty(firmware)) facts.Children.Add(Fact("Firmware", firmware, null, null, null));
+            // a device that reports little still gets a full row: its support level (only when there is room for it)
+            var m = dev.Model;
+            if (m != null && facts.Children.Count < 4)
+                facts.Children.Add(m.VerifiedOnHardware
+                    ? Fact("Support", "Verified", "Good", null, "Tested by the Perifericious project on real hardware.")
+                    : Fact("Support", "Untested", "Neutral", null, "Built from open-source protocol notes. Tell us if something is off."));
+            Spread();
+        }
+
+        /// <summary>With only a few facts, spread them evenly across the card instead of bunching them on the left
+        /// (as long as each still fits on its line).</summary>
+        void Spread()
+        {
+            int n = facts.Children.Count;
+            double avail = facts.ActualWidth, w = double.NaN;
+            if (n > 0 && n <= 3 && avail > 0)
+            {
+                double need = 0;
+                foreach (UIElement c in facts.Children) { c.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); need = Math.Max(need, c.DesiredSize.Width); }
+                double each = Math.Floor(avail / n);
+                if (each >= need) w = each;
+            }
+            if (!(double.IsNaN(w) && double.IsNaN(facts.ItemWidth)) && w != facts.ItemWidth) facts.ItemWidth = w;
+        }
+
+        string RouteText()
+        {
+            if (dev.IsDemo) return "Demo device";
+            string r = dev.Route;
+            if (string.IsNullOrEmpty(r)) return null;
+            if (r.StartsWith("Built-in", StringComparison.OrdinalIgnoreCase)) return "Built into this PC";
+            return r;
+        }
+
+        /// <summary>One fact: small caps caption, a semibold value (with an optional status dot), an optional quiet line.</summary>
+        static FrameworkElement Fact(string caption, string value, string dot, string sub, string tip)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, K.S1, K.S4, K.S1), MinWidth = 88, ToolTip = tip };
+            sp.Children.Add(K.Caption(caption));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, K.S1, 0, 0) };
+            if (dot != null)
+            {
+                var e = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, K.S2, 0) };
+                e.SetResourceReference(Shape.FillProperty, dot);
+                row.Children.Add(e);
+            }
+            var v = K.T(value, K.FsCard, "Text", FontWeights.SemiBold); v.TextWrapping = TextWrapping.NoWrap;
+            row.Children.Add(v);
+            sp.Children.Add(row);
+            if (!string.IsNullOrEmpty(sub))
+            {
+                var t = K.T(sub, K.FsSmall, "TextDim"); t.TextWrapping = TextWrapping.NoWrap; t.Margin = new Thickness(0, 2, 0, 0);
+                sp.Children.Add(t);
+            }
+            return sp;
+        }
+
+        /// <summary>Round icon tile for devices without a battery: gradient ring, tinted centre, the device glyph.</summary>
+        static FrameworkElement DeviceTile(string glyph, double size)
+        {
+            var g = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+            var ring = new Ellipse { StrokeThickness = 2 };
+            ring.SetResourceReference(Shape.StrokeProperty, "AccentGradientD");
+            var fill = new Ellipse { Margin = new Thickness(8) };
+            fill.SetResourceReference(Shape.FillProperty, "AccentSoft");
+            var gl = K.Glyph(glyph, 34, "Accent"); gl.HorizontalAlignment = HorizontalAlignment.Center;
+            g.Children.Add(ring); g.Children.Add(fill); g.Children.Add(gl);
+            return g;
+        }
+    }
+
+    /// <summary>Battery level as a ring: a gradient arc on a track (Warn at 30 % and below, Bad at 15 % and below), the
+    /// percent in the middle and "Charging" with a bolt while it charges. Redrawn only when a reading arrives.</summary>
+    sealed class BatteryRing : Grid
+    {
+        const double Thick = 8;
+        readonly double size;
+        readonly Path arc;
+        readonly TextBlock pct, cap, bolt;
+
+        public BatteryRing(double size)
+        {
+            this.size = size;
+            Width = size; Height = size;
+            var track = new Ellipse { StrokeThickness = Thick };
+            track.SetResourceReference(Shape.StrokeProperty, "Track");
+            Children.Add(track);
+            arc = new Path { StrokeThickness = Thick, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            Children.Add(arc);
+            var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            pct = K.Display("", 22); pct.HorizontalAlignment = HorizontalAlignment.Center; pct.TextWrapping = TextWrapping.NoWrap;
+            var capRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            bolt = K.Glyph("\uE945", 10, "Good"); bolt.Margin = new Thickness(0, 1, 3, 0);
+            cap = K.T("", K.FsCaption, "TextFaint", FontWeights.SemiBold); cap.TextWrapping = TextWrapping.NoWrap;
+            capRow.Children.Add(bolt); capRow.Children.Add(cap);
+            mid.Children.Add(pct); mid.Children.Add(capRow);
+            Children.Add(mid);
+            System.Windows.Automation.AutomationProperties.SetName(this, "Battery");
+        }
+
+        public void Set(BatteryReading b)
+        {
+            bool charging = b.Charging.Known && b.Charging.Value;
+            bolt.Visibility = charging ? Visibility.Visible : Visibility.Collapsed;
+            cap.SetResourceReference(TextBlock.ForegroundProperty, charging ? "Good" : "TextFaint");
+            if (!b.Percent.Known)
+            {
+                arc.Data = null;
+                pct.Text = "\u2013";
+                cap.Text = charging ? "Charging" : "No reading";
+                ToolTip = "Battery level unavailable right now" + (string.IsNullOrEmpty(b.Percent.Why) ? "" : " (" + b.Percent.Why + ")");
+                return;
+            }
+            double p = Math.Max(0, Math.Min(100, b.Percent.Value));
+            string text = Math.Round(p).ToString("0") + "%";
+            pct.Text = text;
+            cap.Text = charging ? "Charging" : "Battery";
+            arc.SetResourceReference(Shape.StrokeProperty, p <= 15 ? "Bad" : p <= 30 ? "Warn" : "AccentGradientD");
+            arc.Data = Arc(p / 100.0);
+            ToolTip = "Battery " + text + (charging ? ", charging" : "");
+            System.Windows.Automation.AutomationProperties.SetName(this, "Battery " + text + (charging ? ", charging" : ""));
+        }
+
+        /// <summary>Clockwise arc from the top for fraction f of a full turn (a full ring at 100 %).</summary>
+        Geometry Arc(double f)
+        {
+            double r = (size - Thick) / 2, c = size / 2;
+            f = Math.Max(0.002, f);
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                var start = new Point(c, c - r);
+                ctx.BeginFigure(start, false, false);
+                if (f >= 0.999)
+                {
+                    ctx.ArcTo(new Point(c, c + r), new Size(r, r), 0, false, SweepDirection.Clockwise, true, true);
+                    ctx.ArcTo(start, new Size(r, r), 0, false, SweepDirection.Clockwise, true, true);
+                }
+                else
+                {
+                    double a = f * 2 * Math.PI;
+                    ctx.ArcTo(new Point(c + r * Math.Sin(a), c - r * Math.Cos(a)), new Size(r, r), 0, f > 0.5, SweepDirection.Clockwise, true, true);
+                }
+            }
+            g.Freeze();
+            return g;
+        }
     }
 }

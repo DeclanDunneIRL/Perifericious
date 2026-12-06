@@ -32,7 +32,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class MouseFeature
     {

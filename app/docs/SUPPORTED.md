@@ -7,7 +7,7 @@ Status:
 
 - **Verified** - tested on real hardware with a record / write / read back / restore check.
 - **Untested** - implemented from the cited open-source reference and checked with dry-run frame tests only.
-- **Untested (from local device file)** - added by a user model pack next to the exe or in `%APPDATA%\OpenPeriph\devices`.
+- **Untested (from local device file)** - added by a user model pack next to the exe or in `%APPDATA%\Perifericious\devices`.
 
 9 drivers, 138 models (3 verified on hardware).
 

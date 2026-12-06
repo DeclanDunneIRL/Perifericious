@@ -15,7 +15,7 @@ param([string] $Download)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$ua = @{ 'User-Agent' = 'openperiph-update-check/0.1' }
+$ua = @{ 'User-Agent' = 'perifericious-update-check/0.1' }
 function Get-Json($u) { Invoke-RestMethod -Uri $u -Headers $ua -TimeoutSec 20 }
 function Get-Xml($u) {
     # Decode bytes ourselves: PowerShell 5 mis-decodes Lenovo's UTF-8 byte-order mark.

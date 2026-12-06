@@ -43,12 +43,12 @@ Colours are scaled by brightness (`Convert.ToByte(c * b / 100.0)`, half-to-even)
 ### Quirks / source conflicts
 - **Virtuoso XT sidetone polarity**: HeadsetControl `corsair_virtuoso_xt.hpp` (hardware-verified on an XT) writes 0x46 = 1 to enable;
   OpenLinkHub `virtuosorgbXTW` writes 0 to enable (like the VOID). The code follows HeadsetControl. Unverified here.
-- HeadsetControl restores hardware mode after every write on the XT/SE; OpenPeriph keeps software mode (same policy as the VOID v2,
+- HeadsetControl restores hardware mode after every write on the XT/SE; Perifericious keeps software mode (same policy as the VOID v2,
   needed for host lighting). `ReleaseLighting()` goes back.
-- HeadsetControl `corsair_void_v2w.hpp` writes ANC = 1 when turning sidetone off on all its models; OpenPeriph does that only on the
+- HeadsetControl `corsair_void_v2w.hpp` writes ANC = 1 when turning sidetone off on all its models; Perifericious does that only on the
   VOID v2 family (verified: answers 0x05) and leaves the Virtuoso MAX's ANC mode (0-2) untouched, like OpenLinkHub `virtuosomaxW`.
 - Virtuoso SE / Virtuoso / HS80 RGB Wireless sidetone is an audio-driver (ALSA/Windows) control per HeadsetControl README, not Bragi.
-- OpenLinkHub forces the planar models' Microphone LED red while muted; OpenPeriph writes exactly the colours it is given.
+- OpenLinkHub forces the planar models' Microphone LED red while muted; Perifericious writes exactly the colours it is given.
 - Probe: VOID v2 uses GET 0x12 as the liveness check (verified). Other models also need a GET 0x0F answer (HeadsetControl XT
   `resolveTarget`: a receiver answers identity properties for itself with no headset).
 

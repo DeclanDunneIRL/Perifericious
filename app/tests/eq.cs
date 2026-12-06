@@ -1,7 +1,9 @@
 // Console harness for Audio\Eq.cs + Audio\EqPresets.cs (Equalizer APO config writer, Boost/headroom math, presets).
 //   build: build.ps1 -Test eq -Src Audio\Eq.cs,Audio\EqPresets.cs
 //   test-eq.exe     all checks. Every write goes to fresh temp folders (deleted at the end). The real Equalizer APO config
-//                   (if any), %APPDATA%\OpenPeriph\eq and iCUE's folder are only READ. The registry is only READ.
+//                   (if any), %APPDATA%\Perifericious\eq and iCUE's folder are only READ. The registry is only READ.
+//                   Also covers the 0.3 rename (OpenPeriph -> Perifericious): 0.1/0.2 EQ layouts are detected, migrated and
+//                   removed byte-exactly; the settings folder copy (AppPaths) and old preset files.
 // Expected file text is assembled by hand from Equalizer APO's syntax (wiki "Configuration reference" + source, see Eq.cs).
 using System;
 using System.Collections.Generic;
@@ -10,14 +12,14 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using OpenPeriph;
+using Perifericious;
 
 static class EqTest
 {
     static int fails;
     const string NL = "\r\n";
-    const string Hdr = "# OpenPeriph EQ - generated file, changes here are overwritten\r\n";
-    const string IdxHdr = "# OpenPeriph EQ index - generated file, changes here are overwritten\r\n# One Include per playback device; each file starts with its own Device: line.\r\n";
+    const string Hdr = "# Perifericious EQ - generated file, changes here are overwritten\r\n";
+    const string IdxHdr = "# Perifericious EQ index - generated file, changes here are overwritten\r\n# One Include per playback device; each file starts with its own Device: line.\r\n";
 
     static void Check(bool ok, string what)
     {
@@ -36,7 +38,7 @@ static class EqTest
 
     static string NewTemp()
     {
-        var d = Path.Combine(Path.GetTempPath(), "openperiph-eqtest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        var d = Path.Combine(Path.GetTempPath(), "perifericious-eqtest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(d);
         temps.Add(d);
         return d;
@@ -59,8 +61,10 @@ static class EqTest
             ConfigFolder();
             PerDevice();
             Legacy();
+            Upgrade02();
             Hardening();
             Presets();
+            SettingsCopy();
         }
         finally { foreach (var d in temps) try { Directory.Delete(d, true); } catch { } }
         Console.WriteLine();
@@ -124,8 +128,8 @@ static class EqTest
         var odd = Ep("Speakers", "Odd;Name\tX", "{00000000-0000-0000-0000-000000000001}");
         Check(EqualizerApo.DevicePatternFor(odd) == "Speakers Odd Name X {00000000-0000-0000-0000-000000000001}" && EqualizerApo.MatchDevice(odd.DeviceString, EqualizerApo.DevicePatternFor(odd)),
               "';' and control characters become spaces and the pattern still matches its endpoint");
-        Check(EqualizerApo.FileFor(e) == "openperiph\\bose-nc-700-hp-headphones-cb8d6a53.txt", "endpoint file = openperiph\\<device>-<connection>-<guid8>.txt");
-        Check(EqualizerApo.FileFor(EqualizerApo.DeviceName) == "openperiph\\corsair-void-wireless-v2.txt", "name file = openperiph\\<slug>.txt");
+        Check(EqualizerApo.FileFor(e) == "perifericious\\bose-nc-700-hp-headphones-cb8d6a53.txt", "endpoint file = perifericious\\<device>-<connection>-<guid8>.txt");
+        Check(EqualizerApo.FileFor(EqualizerApo.DeviceName) == "perifericious\\corsair-void-wireless-v2.txt", "name file = perifericious\\<slug>.txt");
     }
 
     // ------------------------------------------------------------------ exact file text
@@ -229,11 +233,11 @@ static class EqTest
         var g = new double[] { 5.4962406015037573, 3.7, 2, 0, -1.25, 0, 0, 0, -20, 15 };
         EqualizerApo.Apply(g, "Movie Theater", tmp);
         EqualizerApo.Apply(g, "Movie Theater", tmp);   // second apply must not duplicate the Include line
-        Check(File.ReadAllText(cfg) == user + "Include: openperiph.txt\r\n", "config.txt = user's bytes + exactly one 'Include: openperiph.txt' (idempotent)");
-        Check(Rd(tmp, "openperiph.txt") == IdxHdr + "Include: openperiph\\corsair-void-wireless-v2.txt\r\n", "index = header + one Include per device");
-        var dev = Rd(tmp, "openperiph\\corsair-void-wireless-v2.txt");
+        Check(File.ReadAllText(cfg) == user + "Include: perifericious.txt\r\n", "config.txt = user's bytes + exactly one 'Include: perifericious.txt' (idempotent)");
+        Check(Rd(tmp, "perifericious.txt") == IdxHdr + "Include: perifericious\\corsair-void-wireless-v2.txt\r\n", "index = header + one Include per device");
+        var dev = Rd(tmp, "perifericious\\corsair-void-wireless-v2.txt");
         Check(dev == EqualizerApo.BuildDeviceFile(EqualizerApo.DeviceName, new EqSettings { Gains = g, Label = "Movie Theater" }), "device file = BuildDeviceFile text");
-        Check(NoBom(cfg) && NoBom(Path.Combine(tmp, "openperiph.txt")) && NoBom(Path.Combine(tmp, "openperiph\\corsair-void-wireless-v2.txt")), "no UTF-8 BOM anywhere (APO would read it as part of the first key)");
+        Check(NoBom(cfg) && NoBom(Path.Combine(tmp, "perifericious.txt")) && NoBom(Path.Combine(tmp, "perifericious\\corsair-void-wireless-v2.txt")), "no UTF-8 BOM anywhere (APO would read it as part of the first key)");
         var back = EqualizerApo.ReadCurrent(tmp);
         Check(back != null && back.Length == 10 && Math.Abs(back[0] - 5.5) < 1e-9 && back[8] == -12 && back[9] == 12, "ReadCurrent round-trips (clamped)");
         Check(EqualizerApo.ReadCurrentLabel(tmp) == "Movie Theater", "ReadCurrentLabel round-trips");
@@ -250,26 +254,26 @@ static class EqTest
         var t2 = NewTemp();
         File.WriteAllText(Path.Combine(t2, "config.txt"), "Preamp: -3 dB");
         EqualizerApo.Apply(new double[10], "flat", t2);
-        Check(File.ReadAllText(Path.Combine(t2, "config.txt")) == "Preamp: -3 dB\r\nInclude: openperiph.txt\r\n", "no final newline: one CRLF added before our line");
+        Check(File.ReadAllText(Path.Combine(t2, "config.txt")) == "Preamp: -3 dB\r\nInclude: perifericious.txt\r\n", "no final newline: one CRLF added before our line");
         var t3 = NewTemp();
         EqualizerApo.Apply(new double[10], "flat", t3);
-        Check(File.ReadAllText(Path.Combine(t3, "config.txt")) == "Include: openperiph.txt\r\n", "missing config.txt is created with just our Include");
+        Check(File.ReadAllText(Path.Combine(t3, "config.txt")) == "Include: perifericious.txt\r\n", "missing config.txt is created with just our Include");
         // an existing Include line written differently is recognised
         var t4 = NewTemp();
-        File.WriteAllText(Path.Combine(t4, "config.txt"), "  Include:OPENPERIPH.TXT  \n");
+        File.WriteAllText(Path.Combine(t4, "config.txt"), "  Include:PERIFERICIOUS.TXT  \n");
         EqualizerApo.Apply(new double[10], "flat", t4);
-        Check(File.ReadAllText(Path.Combine(t4, "config.txt")) == "  Include:OPENPERIPH.TXT  \n", "existing (differently spaced/cased) Include line is left alone");
+        Check(File.ReadAllText(Path.Combine(t4, "config.txt")) == "  Include:PERIFERICIOUS.TXT  \n", "existing (differently spaced/cased) Include line is left alone");
         // BOM + ANSI bytes in the user's config survive untouched
         var t5 = NewTemp();
         var userBytes = new byte[] { 0xEF, 0xBB, 0xBF, (byte)'#', (byte)' ', 0xE9, (byte)'\r', (byte)'\n', (byte)'P', (byte)'r', (byte)'e', (byte)'a', (byte)'m', (byte)'p', (byte)':', (byte)' ', (byte)'0', (byte)' ', (byte)'d', (byte)'B', (byte)'\n' };
         File.WriteAllBytes(Path.Combine(t5, "config.txt"), userBytes);
         EqualizerApo.Apply(new double[10], "flat", t5);
         var after = File.ReadAllBytes(Path.Combine(t5, "config.txt"));
-        Check(after.Take(userBytes.Length).SequenceEqual(userBytes) && Encoding.ASCII.GetString(after, userBytes.Length, after.Length - userBytes.Length) == "Include: openperiph.txt\r\n", "user bytes (BOM, ANSI, LF) kept exactly; our line appended");
+        Check(after.Take(userBytes.Length).SequenceEqual(userBytes) && Encoding.ASCII.GetString(after, userBytes.Length, after.Length - userBytes.Length) == "Include: perifericious.txt\r\n", "user bytes (BOM, ANSI, LF) kept exactly; our line appended");
 
         // config check: Device gating + the user's own Preamp
         var t6 = NewTemp();
-        File.WriteAllText(Path.Combine(t6, "config.txt"), "Preamp: -6 dB\r\nDevice: Speakers Realtek\r\nPreamp: -2 dB\r\nInclude: openperiph.txt\r\n");
+        File.WriteAllText(Path.Combine(t6, "config.txt"), "Preamp: -6 dB\r\nDevice: Speakers Realtek\r\nPreamp: -2 dB\r\nInclude: perifericious.txt\r\n");
         var r = EqualizerApo.CheckConfig(t6);
         foreach (var n in r.Notes) Console.WriteLine("    note: " + n);
         Check(r.Included && r.GatedByDevice == "Speakers Realtek" && r.OtherPreampDb == -6 && r.Notes.Count == 2, "CheckConfig: Include behind 'Device: Speakers Realtek' flagged; -6 dB user preamp reported (gated -2 ignored)");
@@ -278,15 +282,15 @@ static class EqTest
 
         // RemoveAll: only our line and our files go
         EqualizerApo.RemoveAll(tmp);
-        Check(File.ReadAllText(cfg) == user && !File.Exists(Path.Combine(tmp, "openperiph.txt")) && !Directory.Exists(Path.Combine(tmp, "openperiph")), "RemoveAll restores config.txt byte-exact and deletes our files");
+        Check(File.ReadAllText(cfg) == user && !File.Exists(Path.Combine(tmp, "perifericious.txt")) && !Directory.Exists(Path.Combine(tmp, "perifericious")), "RemoveAll restores config.txt byte-exact and deletes our files");
         EqualizerApo.RemoveAll(t5);
         Check(File.ReadAllBytes(Path.Combine(t5, "config.txt")).SequenceEqual(userBytes), "RemoveAll keeps BOM/ANSI user bytes exact");
 
-        // a foreign openperiph.txt is never overwritten
+        // a foreign perifericious.txt is never overwritten
         var t7 = NewTemp();
-        File.WriteAllText(Path.Combine(t7, "openperiph.txt"), "Preamp: -1 dB\r\n");
-        Throws<DeviceException>(() => EqualizerApo.Apply(new double[10], "flat", t7), "foreign openperiph.txt -> DeviceException");
-        Check(File.ReadAllText(Path.Combine(t7, "openperiph.txt")) == "Preamp: -1 dB\r\n", "foreign openperiph.txt unchanged");
+        File.WriteAllText(Path.Combine(t7, "perifericious.txt"), "Preamp: -1 dB\r\n");
+        Throws<DeviceException>(() => EqualizerApo.Apply(new double[10], "flat", t7), "foreign perifericious.txt -> DeviceException");
+        Check(File.ReadAllText(Path.Combine(t7, "perifericious.txt")) == "Preamp: -1 dB\r\n", "foreign perifericious.txt unchanged");
     }
 
     // ------------------------------------------------------------------ several devices
@@ -302,11 +306,11 @@ static class EqTest
 
         EqualizerApo.ApplyTo(tmp, new EqSettings { Gains = new double[] { 6, 5, 4, 2, 0, 0, 0, 0, 0, 0 }, Label = "Bass Boost", BoostDb = 2 }, bose, known);
         EqualizerApo.ApplyTo(tmp, new EqSettings { Gains = new double[] { -4, -3, -2, -1, 0, 2, 3.5, 4, 2, 0 }, Label = "Vocal / Clear Chat" }, razer, known);
-        Check(Rd(tmp, "openperiph.txt") == IdxHdr + "Include: openperiph\\bose-nc-700-hp-headphones-cb8d6a53.txt\r\nInclude: openperiph\\razer-blackshark-v2-hs-usb-speakers-83330d04.txt\r\n",
+        Check(Rd(tmp, "perifericious.txt") == IdxHdr + "Include: perifericious\\bose-nc-700-hp-headphones-cb8d6a53.txt\r\nInclude: perifericious\\razer-blackshark-v2-hs-usb-speakers-83330d04.txt\r\n",
               "two devices -> two files, index sorted by file name");
-        Check(Rd(tmp, "openperiph\\bose-nc-700-hp-headphones-cb8d6a53.txt").Contains("Device: Headphones Bose NC 700 HP {cb8d6a53-4b0e-4caa-beb4-3cd25b63c01d}\r\nPreamp: -4 dB\r\n"), "Bose: own Device line, preamp = 2 - 6 = -4");
+        Check(Rd(tmp, "perifericious\\bose-nc-700-hp-headphones-cb8d6a53.txt").Contains("Device: Headphones Bose NC 700 HP {cb8d6a53-4b0e-4caa-beb4-3cd25b63c01d}\r\nPreamp: -4 dB\r\n"), "Bose: own Device line, preamp = 2 - 6 = -4");
         Check(EqualizerApo.Read(tmp, bose).Label == "Bass Boost" && EqualizerApo.Read(tmp, razer).Label == "Vocal / Clear Chat", "each device reads back its own EQ");
-        Check(File.ReadAllText(Path.Combine(tmp, "config.txt")) == "Preamp: -6 dB\r\nInclude: openperiph.txt\r\n", "still one Include line for any number of devices");
+        Check(File.ReadAllText(Path.Combine(tmp, "config.txt")) == "Preamp: -6 dB\r\nInclude: perifericious.txt\r\n", "still one Include line for any number of devices");
 
         // name target (pack) then the same headset as an endpoint: one file per device
         EqualizerApo.ApplyTo(tmp, new EqSettings { Gains = new double[10], Label = "Flat" }, EqualizerApo.DeviceName, known);
@@ -322,7 +326,7 @@ static class EqTest
 
         // Remove one device
         EqualizerApo.RemoveMatching(tmp, bose.DeviceString);
-        Check(Rd(tmp, "openperiph.txt") == IdxHdr + "Include: openperiph\\corsair-void-wireless-v2.txt\r\nInclude: openperiph\\razer-blackshark-v2-hs-usb-speakers-83330d04.txt\r\n"
+        Check(Rd(tmp, "perifericious.txt") == IdxHdr + "Include: perifericious\\corsair-void-wireless-v2.txt\r\nInclude: perifericious\\razer-blackshark-v2-hs-usb-speakers-83330d04.txt\r\n"
               && EqualizerApo.Read(tmp, bose) == null, "removing one device deletes only its file and rewrites the index");
     }
 
@@ -335,7 +339,7 @@ static class EqTest
         var noNl = Encoding.ASCII.GetBytes("Preamp: -3 dB");
         File.WriteAllBytes(Path.Combine(a, "config.txt"), noNl);
         EqualizerApo.Apply(new double[10], "flat", a);
-        Check(File.ReadAllText(Path.Combine(a, "config.txt")) == "Preamp: -3 dB" + NL + "Include: openperiph.txt" + NL, "no trailing newline: CRLF added before our Include");
+        Check(File.ReadAllText(Path.Combine(a, "config.txt")) == "Preamp: -3 dB" + NL + "Include: perifericious.txt" + NL, "no trailing newline: CRLF added before our Include");
         EqualizerApo.RemoveAll(a);
         Check(File.ReadAllBytes(Path.Combine(a, "config.txt")).SequenceEqual(noNl), "RemoveAll also removes the CRLF we added (byte-exact)");
 
@@ -395,18 +399,18 @@ static class EqTest
         Check(err == null, "40 concurrent writes/removes: no exception" + (err == null ? "" : " (" + err.GetType().Name + ": " + err.Message + ")"));
         var bs = new string((char)92, 1);
         var files = EqualizerApo.DeviceFiles(d).Select(f => "Include: " + EqualizerApo.FolderName + bs + Path.GetFileName(f)).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
-        var idx = File.ReadAllText(Path.Combine(d, "openperiph.txt")).Split(new[] { NL }, StringSplitOptions.RemoveEmptyEntries).Where(l => l.StartsWith("Include:")).ToList();
+        var idx = File.ReadAllText(Path.Combine(d, "perifericious.txt")).Split(new[] { NL }, StringSplitOptions.RemoveEmptyEntries).Where(l => l.StartsWith("Include:")).ToList();
         Check(files.SequenceEqual(idx, StringComparer.OrdinalIgnoreCase), "index lists exactly the device files that exist (" + files.Count + ")");
         Check(!Directory.EnumerateFiles(d, "*.tmp", SearchOption.AllDirectories).Any(), "no temp files left behind");
-        Check(File.ReadAllText(Path.Combine(d, "config.txt")) == "Preamp: -6 dB" + NL + "Include: openperiph.txt" + NL, "still exactly one Include line");
+        Check(File.ReadAllText(Path.Combine(d, "config.txt")) == "Preamp: -6 dB" + NL + "Include: perifericious.txt" + NL, "still exactly one Include line");
         EqualizerApo.RemoveAll(d);
         Check(File.ReadAllText(Path.Combine(d, "config.txt")) == "Preamp: -6 dB" + NL, "RemoveAll after the concurrent run restores config.txt");
     }
 
-    // ------------------------------------------------------------------ pre-0.2 layout migration
+    // ------------------------------------------------------------------ 0.1 layout migration (written as OpenPeriph)
     static void Legacy()
     {
-        Console.WriteLine("== Legacy layout migration (temp folder) ==");
+        Console.WriteLine("== 0.1 layout migration (OpenPeriph names, temp folder) ==");
         var tmp = NewTemp();
         const string user = "Preamp: -6 dB\r\nInclude: example.txt\r\n";
         File.WriteAllText(Path.Combine(tmp, "config.txt"), user + "\r\nInclude: openperiph.txt\r\n\r\nInclude: openperiph-razer-blackshark-v2-hs-usb.txt\r\n");
@@ -415,10 +419,202 @@ static class EqTest
         Check(EqualizerApo.ReadCurrentLabel(tmp) == "Pure Direct" && EqualizerApo.ReadCurrent(tmp)[0] == 2, "old single-file VOID EQ still reads before migration");
         Check(EqualizerApo.ReadCurrentLabel(tmp, "Razer BlackShark V2 HS USB") == "FPS", "old per-device file still reads before migration");
         EqualizerApo.Apply(new double[10], "Flat", tmp, "Bose NC 700 HP");
-        Check(File.ReadAllText(Path.Combine(tmp, "config.txt")) == user + "\r\nInclude: openperiph.txt\r\n\r\n", "config.txt: old per-device Include removed, ours kept, user's lines untouched");
-        Check(!File.Exists(Path.Combine(tmp, "openperiph-razer-blackshark-v2-hs-usb.txt")), "old per-device file moved");
-        Check(Rd(tmp, "openperiph.txt") == IdxHdr + "Include: openperiph\\bose-nc-700-hp.txt\r\nInclude: openperiph\\corsair-void-wireless-v2.txt\r\nInclude: openperiph\\razer-blackshark-v2-hs-usb.txt\r\n", "index lists migrated + new devices");
+        Check(File.ReadAllText(Path.Combine(tmp, "config.txt")) == user + "\r\nInclude: perifericious.txt\r\n\r\n", "config.txt: old per-device Include removed, old Include swapped in place for ours, user's lines untouched");
+        Check(!File.Exists(Path.Combine(tmp, "openperiph-razer-blackshark-v2-hs-usb.txt")) && !File.Exists(Path.Combine(tmp, "openperiph.txt")), "old files moved");
+        Check(Rd(tmp, "perifericious.txt") == IdxHdr + "Include: perifericious\\bose-nc-700-hp.txt\r\nInclude: perifericious\\corsair-void-wireless-v2.txt\r\nInclude: perifericious\\razer-blackshark-v2-hs-usb.txt\r\n", "index lists migrated + new devices");
         Check(EqualizerApo.ReadCurrentLabel(tmp) == "Pure Direct" && EqualizerApo.ReadCurrent(tmp)[0] == 2 && EqualizerApo.ReadCurrentLabel(tmp, "Razer BlackShark V2 HS USB") == "FPS", "migrated EQs read back unchanged");
+
+        // 0.1's voidctl.ps1 wrote a lower-case marker (and a BOM): still recognised as ours
+        var v = NewTemp();
+        File.WriteAllText(Path.Combine(v, "config.txt"), "Preamp: -6 dB\r\n\r\nInclude: openperiph.txt");
+        File.WriteAllText(Path.Combine(v, "openperiph.txt"), "# Written by openperiph voidctl - preset: Bass\r\nDevice: CORSAIR VOID WIRELESS v2\r\nPreamp: -4 dB\r\nGraphicEQ: 32 4; 64 0; 125 0; 250 0; 500 0; 1000 0; 2000 0; 4000 0; 8000 0; 16000 0\r\n", new UTF8Encoding(true));
+        Check(EqualizerApo.ReadCurrentLabel(v) == "Bass", "voidctl file reads before migration");
+        EqualizerApo.Apply(new double[] { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, "One", v, "Bose NC 700 HP");
+        Check(File.ReadAllText(Path.Combine(v, "config.txt")) == "Preamp: -6 dB\r\n\r\nInclude: perifericious.txt" && !File.Exists(Path.Combine(v, "openperiph.txt")) && EqualizerApo.ReadCurrentLabel(v) == "Bass",
+              "voidctl layout migrated (Include swapped in place, no line ending added)");
+    }
+
+    // ------------------------------------------------------------------ upgrade from 0.2 (OpenPeriph names)
+    const string OldHdr = "# OpenPeriph EQ - generated file, changes here are overwritten\r\n";
+    const string OldIdxHdr = "# OpenPeriph EQ index - generated file, changes here are overwritten\r\n# One Include per playback device; each file starts with its own Device: line.\r\n";
+
+    /// <summary>Lays out exactly what 0.2 wrote: openperiph\<stem>.txt files (0.2 header), openperiph.txt index, optional state.</summary>
+    static void Write02(string dir, string state, params KeyValuePair<string, string>[] files)
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "openperiph"));
+        var idx = new StringBuilder(OldIdxHdr);
+        foreach (var f in files.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(dir, "openperiph", f.Key + ".txt"), f.Value, new UTF8Encoding(false));
+            idx.Append("Include: openperiph\\").Append(f.Key).Append(".txt\r\n");
+        }
+        File.WriteAllText(Path.Combine(dir, "openperiph.txt"), idx.ToString(), new UTF8Encoding(false));
+        if (state != null) File.WriteAllText(Path.Combine(dir, "openperiph", "config-state"), state + "\r\n", new UTF8Encoding(false));
+    }
+
+    static string Old02(string pattern, EqSettings s) { return OldHdr + EqualizerApo.BuildDeviceFile(pattern, s).Substring(Hdr.Length); }
+
+    static void Upgrade02()
+    {
+        Console.WriteLine("== Upgrade from 0.2 (OpenPeriph names, temp folders) ==");
+        var bose = Ep("Headphones", "Bose NC 700 HP", "{cb8d6a53-4b0e-4caa-beb4-3cd25b63c01d}");
+        var razer = Ep("Speakers", "Razer BlackShark V2 HS USB", "{83330d04-cccb-4166-b321-25a18e05ebcb}");
+        var known = new List<ApoEndpoint> { bose, razer };
+        var sBose = new EqSettings { Gains = new double[] { 6, 5, 4, 2, 0, 0, 0, 0, 0, 0 }, Label = "Bass Boost", BoostDb = 2 };
+        sBose.Bands.Add(new EqBand(EqFilterType.Peak, 3000, -2, 1.41));
+        var sVoid = new EqSettings { Gains = new double[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, -2 }, Label = "Pure Direct" };
+        var boseStem = "bose-nc-700-hp-headphones-cb8d6a53";
+        var bosePat = EqualizerApo.DevicePatternFor(bose);
+        var e1 = new KeyValuePair<string, string>(boseStem, Old02(bosePat, sBose));
+        var e2 = new KeyValuePair<string, string>("corsair-void-wireless-v2", Old02(EqualizerApo.DeviceName, sVoid));
+
+        // A: config.txt had no final newline (0.2 added one, state "added-newline"); write -> migrate; RemoveAll -> byte-exact
+        var a = NewTemp();
+        var cfgA = Path.Combine(a, "config.txt");
+        var userA = Encoding.ASCII.GetBytes("Device: all\r\nPreamp: -3 dB");
+        File.WriteAllBytes(cfgA, userA.Concat(Encoding.ASCII.GetBytes("\r\nInclude: openperiph.txt\r\n")).ToArray());
+        Write02(a, "added-newline", e1, e2);
+        Check(EqualizerApo.Read(a, bose) != null && EqualizerApo.Read(a, bose).Label == "Bass Boost" && EqualizerApo.Read(a, bose).Bands.Count == 1, "0.2 per-endpoint file detected before any write");
+        Check(EqualizerApo.ReadCurrentLabel(a) == "Pure Direct" && EqualizerApo.ReadCurrent(a)[9] == -2, "0.2 name-target file detected before any write");
+        Check(EqualizerApo.CheckConfig(a).Included, "CheckConfig counts the 0.2 Include line as ours");
+        EqualizerApo.ApplyTo(a, new EqSettings { Gains = new double[10], Label = "Flat" }, razer, known);
+        Check(File.ReadAllText(cfgA) == "Device: all\r\nPreamp: -3 dB\r\nInclude: perifericious.txt\r\n", "config.txt: 0.2 Include swapped in place for ours (one line, same spot)");
+        Check(!File.Exists(Path.Combine(a, "openperiph.txt")) && !Directory.Exists(Path.Combine(a, "openperiph")), "0.2 index and folder removed");
+        Check(Rd(a, "perifericious\\" + boseStem + ".txt") == EqualizerApo.BuildDeviceFile(bosePat, sBose)
+              && Rd(a, "perifericious\\corsair-void-wireless-v2.txt") == EqualizerApo.BuildDeviceFile(EqualizerApo.DeviceName, sVoid),
+              "0.2 device files migrated byte-exact (same text, new header)");
+        Check(Rd(a, "perifericious.txt") == IdxHdr + "Include: perifericious\\" + boseStem + ".txt\r\nInclude: perifericious\\corsair-void-wireless-v2.txt\r\nInclude: perifericious\\razer-blackshark-v2-hs-usb-speakers-83330d04.txt\r\n",
+              "new index lists migrated + new devices");
+        Check(Rd(a, "perifericious\\config-state") == "added-newline\r\n", "config-state carried over");
+        Check(EqualizerApo.Read(a, bose).Label == "Bass Boost" && EqualizerApo.ReadCurrentLabel(a) == "Pure Direct" && EqualizerApo.Read(a, razer).Label == "Flat", "every EQ reads back after the migration");
+        EqualizerApo.RemoveAll(a);
+        Check(File.ReadAllBytes(cfgA).SequenceEqual(userA) && Directory.EnumerateFileSystemEntries(a).Count() == 1, "RemoveAll after migration: config.txt byte-exact (our CRLF gone too), only config.txt left");
+
+        // B: RemoveAll straight on a 0.2 layout (no write first): Include in the middle, user lines after it, LF endings
+        var b = NewTemp();
+        var cfgB = Path.Combine(b, "config.txt");
+        const string before = "Preamp: -6 dB\nDevice: Speakers\n", after = "Device: all\nPreamp: 1 dB\n";
+        File.WriteAllText(cfgB, before + "Include: openperiph.txt\n" + after);
+        Write02(b, null, e1);
+        File.WriteAllText(Path.Combine(b, "openperiph", "keep-me.ini"), "not ours");
+        EqualizerApo.RemoveAll(b);
+        Check(File.ReadAllText(cfgB) == before + after, "RemoveAll on a 0.2 layout: only the 0.2 Include line goes (byte-exact)");
+        Check(!File.Exists(Path.Combine(b, "openperiph.txt")) && !File.Exists(Path.Combine(b, "openperiph", boseStem + ".txt")) && File.Exists(Path.Combine(b, "openperiph", "keep-me.ini")),
+              "0.2 files deleted; a file 0.2 did not write is kept");
+
+        // C: migration keeps the Include's position and line ending (LF); user lines after it are untouched
+        var c = NewTemp();
+        var cfgC = Path.Combine(c, "config.txt");
+        File.WriteAllText(cfgC, before + "Include: openperiph.txt\n" + after);
+        Write02(c, null, e2);
+        EqualizerApo.Apply(new double[10], "Flat", c, "Bose NC 700 HP");
+        Check(File.ReadAllText(cfgC) == before + "Include: perifericious.txt\n" + after, "Include swapped in the same place, LF kept, nothing appended");
+        EqualizerApo.RemoveAll(c);
+        Check(File.ReadAllText(cfgC) == before + after, "RemoveAll after that: byte-exact");
+
+        // D: 0.2 created config.txt (state "created"): after migration RemoveAll deletes it again
+        var d = NewTemp();
+        File.WriteAllText(Path.Combine(d, "config.txt"), "Include: openperiph.txt\r\n");
+        Write02(d, "created", e2);
+        EqualizerApo.Apply(new double[10], "Flat", d);
+        Check(File.ReadAllText(Path.Combine(d, "config.txt")) == "Include: perifericious.txt\r\n", "created config.txt migrated");
+        EqualizerApo.RemoveAll(d);
+        Check(!Directory.EnumerateFileSystemEntries(d).Any(), "RemoveAll deletes the config.txt 0.2 created (folder empty again)");
+
+        // E: removing one device on a 0.2 layout migrates first, then removes only that device
+        var e = NewTemp();
+        File.WriteAllText(Path.Combine(e, "config.txt"), "Include: openperiph.txt\r\n");
+        Write02(e, null, e1, e2);
+        EqualizerApo.RemoveMatching(e, bose.DeviceString, known);
+        Check(EqualizerApo.Read(e, bose) == null && EqualizerApo.ReadCurrentLabel(e) == "Pure Direct" && File.ReadAllText(Path.Combine(e, "config.txt")) == "Include: perifericious.txt\r\n"
+              && !File.Exists(Path.Combine(e, "openperiph.txt")) && Rd(e, "perifericious.txt") == IdxHdr + "Include: perifericious\\corsair-void-wireless-v2.txt\r\n",
+              "RemoveMatching on a 0.2 layout: migrated, then only that device removed");
+
+        // F: a foreign openperiph.txt (no OpenPeriph marker) and its Include line are never touched
+        var f = NewTemp();
+        const string foreign = "Preamp: -1 dB\r\n";
+        File.WriteAllText(Path.Combine(f, "config.txt"), "Include: openperiph.txt\r\n");
+        File.WriteAllText(Path.Combine(f, "openperiph.txt"), foreign);
+        EqualizerApo.Apply(new double[10], "flat", f);
+        Check(File.ReadAllText(Path.Combine(f, "config.txt")) == "Include: openperiph.txt\r\nInclude: perifericious.txt\r\n" && File.ReadAllText(Path.Combine(f, "openperiph.txt")) == foreign,
+              "foreign openperiph.txt + its Include kept; ours appended");
+        EqualizerApo.RemoveAll(f);
+        Check(File.ReadAllText(Path.Combine(f, "config.txt")) == "Include: openperiph.txt\r\n" && File.ReadAllText(Path.Combine(f, "openperiph.txt")) == foreign, "RemoveAll leaves the foreign file and line");
+
+        // G: new format round trip stays byte-exact once nothing old is left
+        var g = NewTemp();
+        var cfgG = Path.Combine(g, "config.txt");
+        File.WriteAllText(cfgG, "Preamp: -6 dB\r\n");
+        EqualizerApo.ApplyTo(g, sBose, bose, known);
+        var first = Rd(g, "perifericious\\" + boseStem + ".txt");
+        EqualizerApo.ApplyTo(g, EqualizerApo.Read(g, bose), bose, known);
+        Check(first == EqualizerApo.BuildDeviceFile(bosePat, sBose) && Rd(g, "perifericious\\" + boseStem + ".txt") == first, "new format: write(read(file)) is byte-identical");
+        Check(File.ReadAllText(cfgG) == "Preamp: -6 dB\r\nInclude: perifericious.txt\r\n", "new format: one Include");
+        EqualizerApo.RemoveAll(g);
+        Check(File.ReadAllText(cfgG) == "Preamp: -6 dB\r\n" && Directory.EnumerateFileSystemEntries(g).Count() == 1, "new format: RemoveAll byte-exact");
+
+        // H: back to 0.2 and up again: the newer copy of a device's EQ wins; a 0.2 file that can't be read is not deleted
+        var h = NewTemp();
+        var cfgH = Path.Combine(h, "config.txt");
+        File.WriteAllText(cfgH, "Preamp: -6 dB\r\n");
+        EqualizerApo.Apply(new double[10], "Older", h);
+        var voidNew = Path.Combine(h, "perifericious", "corsair-void-wireless-v2.txt");
+        File.SetLastWriteTimeUtc(voidNew, DateTime.UtcNow.AddMinutes(-5));
+        var sNewer = new EqSettings { Gains = new double[] { 4, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Label = "Newer" };
+        Write02(h, null, new KeyValuePair<string, string>("corsair-void-wireless-v2", Old02(EqualizerApo.DeviceName, sNewer)),
+                         new KeyValuePair<string, string>("broken", OldHdr + "Device: Broken\r\n"));
+        File.AppendAllText(cfgH, "Include: openperiph.txt\r\n");
+        EqualizerApo.Apply(new double[10], "Flat", h, "Bose NC 700 HP");
+        Check(EqualizerApo.ReadCurrentLabel(h) == "Newer" && EqualizerApo.ReadCurrent(h)[0] == 4, "the newer 0.2 copy replaced the older new-layout file");
+        Check(File.ReadAllText(cfgH) == "Preamp: -6 dB\r\nInclude: perifericious.txt\r\n", "config.txt: one Include left");
+        Check(File.Exists(Path.Combine(h, "openperiph", "broken.txt")) && !File.Exists(Path.Combine(h, "openperiph", "corsair-void-wireless-v2.txt")),
+              "an unreadable 0.2 file stays (nothing lost); the moved one is gone");
+        // and an older 0.2 copy never replaces a newer new-layout file
+        var h2 = NewTemp();
+        File.WriteAllText(Path.Combine(h2, "config.txt"), "Include: openperiph.txt\r\n");
+        Write02(h2, null, new KeyValuePair<string, string>("corsair-void-wireless-v2", Old02(EqualizerApo.DeviceName, sNewer)));
+        foreach (var x in Directory.GetFiles(Path.Combine(h2, "openperiph"))) File.SetLastWriteTimeUtc(x, DateTime.UtcNow.AddMinutes(-5));
+        Directory.CreateDirectory(Path.Combine(h2, "perifericious"));
+        File.WriteAllText(Path.Combine(h2, "perifericious", "corsair-void-wireless-v2.txt"), EqualizerApo.BuildDeviceFile(EqualizerApo.DeviceName, new EqSettings { Gains = new double[10], Label = "Mine" }), new UTF8Encoding(false));
+        EqualizerApo.Apply(new double[10], "Flat", h2, "Bose NC 700 HP");
+        Check(EqualizerApo.ReadCurrentLabel(h2) == "Mine" && !File.Exists(Path.Combine(h2, "openperiph", "corsair-void-wireless-v2.txt")), "an older 0.2 copy does not replace a newer file (and is removed)");
+    }
+
+    // ------------------------------------------------------------------ settings folder copy (AppPaths, temp folders)
+    static void SettingsCopy()
+    {
+        Console.WriteLine("== Settings folder copy from OpenPeriph (temp folders) ==");
+        var root = NewTemp();
+        var from = Path.Combine(root, "OpenPeriph");
+        var to = Path.Combine(root, "Perifericious");
+        Directory.CreateDirectory(Path.Combine(from, "eq"));
+        Directory.CreateDirectory(Path.Combine(from, "devices", "mine"));
+        File.WriteAllText(Path.Combine(from, "settings.txt"), "page=mixer\r\n");
+        File.WriteAllText(Path.Combine(from, "eq", "night.json"), "{\"openperiph_eq_preset\":1,\"name\":\"Night\",\"gains_db\":[0,0,0,0,0,0,0,0,0,-3]}");
+        File.WriteAllText(Path.Combine(from, "devices", "mine", "mouse.json"), "{}");
+        Check(AppPaths.ReadsOldDevices(to), "before the copy: the old devices folder is still read");
+        Check(AppPaths.MigrateSettings(from, to), "first start: copied");
+        Check(!AppPaths.ReadsOldDevices(to), "after the copy: the old devices folder is no longer read (a deleted pack stays deleted)");
+        Check(File.ReadAllText(Path.Combine(to, "settings.txt")) == "page=mixer\r\n" && File.Exists(Path.Combine(to, "eq", "night.json")) && File.Exists(Path.Combine(to, "devices", "mine", "mouse.json")),
+              "every file copied, sub-folders included");
+        Check(File.Exists(Path.Combine(from, "settings.txt")) && File.Exists(Path.Combine(from, "eq", "night.json")), "old folder left as it was");
+        Check(File.Exists(Path.Combine(to, AppPaths.MigratedMarker)) && !Directory.EnumerateFiles(to, "*.copying", SearchOption.AllDirectories).Any(), "marker written, no temp files");
+        File.WriteAllText(Path.Combine(to, "settings.txt"), "page=headset\r\n");
+        File.WriteAllText(Path.Combine(from, "settings.txt"), "page=about\r\n");
+        Check(!AppPaths.MigrateSettings(from, to) && File.ReadAllText(Path.Combine(to, "settings.txt")) == "page=headset\r\n", "second start: nothing copied again");
+        var p = EqPresets.LoadUser(Path.Combine(to, "eq"), null);
+        Check(p.Count == 1 && p[0].Name == "Night", "a 0.2 preset (\"openperiph_eq_preset\") loads");
+        var saved = EqPresets.SaveUser(Path.Combine(to, "eq"), p[0], true);
+        Check(File.ReadAllText(Path.Combine(to, "eq", "night.json")).Contains("\"perifericious_eq_preset\": 1") && saved.Name == "Night", "saving it writes the new key");
+
+        // a new folder that already exists (e.g. made by a test run) only gets the files it is missing
+        var to2 = Path.Combine(root, "Perifericious2");
+        Directory.CreateDirectory(to2);
+        File.WriteAllText(Path.Combine(to2, "settings.txt"), "page=keyboard\r\n");
+        Check(AppPaths.MigrateSettings(from, to2) && File.ReadAllText(Path.Combine(to2, "settings.txt")) == "page=keyboard\r\n" && File.Exists(Path.Combine(to2, "eq", "night.json")),
+              "existing new folder: its files win, missing ones are copied");
+        Check(!AppPaths.MigrateSettings(Path.Combine(root, "nope"), Path.Combine(root, "Perifericious3")) && !Directory.Exists(Path.Combine(root, "Perifericious3")), "no old folder: nothing happens");
+        Check(AppPaths.SettingsDir.EndsWith("\\Perifericious") && AppPaths.OldSettingsDir.EndsWith("\\OpenPeriph") && AppPaths.EqPresetDir == Path.Combine(AppPaths.SettingsDir, "eq"), "real paths: %APPDATA%\\Perifericious (old: %APPDATA%\\OpenPeriph)");
     }
 
     // ------------------------------------------------------------------ presets
@@ -437,7 +633,7 @@ static class EqTest
         p1.Bands.Add(new EqBand(EqFilterType.HighShelf, 9000, -3.5, 0.707));
         var json = EqPresets.ToJson(p1);
         Console.WriteLine(Show(json));
-        Check(json == "{\r\n  \"openperiph_eq_preset\": 1,\r\n  \"name\": \"My \\\"Bass\\\" \\u00e9\",\r\n  \"bands_hz\": [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],\r\n"
+        Check(json == "{\r\n  \"perifericious_eq_preset\": 1,\r\n  \"name\": \"My \\\"Bass\\\" \\u00e9\",\r\n  \"bands_hz\": [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],\r\n"
               + "  \"gains_db\": [1, 2, 3, 4, 5, 6, 7, 8, 9, -12],\r\n  \"parametric\": [\r\n    { \"type\": \"HSC\", \"freq_hz\": 9000, \"gain_db\": -3.5, \"q\": 0.707 }\r\n  ]\r\n}\r\n", "preset JSON byte-exact (ASCII, escaped)");
         var r1 = EqPresets.FromJson(json);
         Check(r1.Name == p1.Name && r1.Gains.SequenceEqual(p1.Gains) && r1.Bands.Count == 1 && r1.Bands[0].Type == EqFilterType.HighShelf && r1.Bands[0].Q == 0.707, "JSON round trip");
@@ -478,14 +674,14 @@ static class EqTest
             { "a-notjson.json", "{ nope" },
             { "b-array.json", "[1,2]" },
             { "c-nover.json", "{\"name\":\"C\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
-            { "d-ver2.json", "{\"openperiph_eq_preset\":2,\"name\":\"D\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
-            { "e-9gains.json", "{\"openperiph_eq_preset\":1,\"name\":\"E\",\"gains_db\":[0,0,0,0,0,0,0,0,0]}" },
-            { "f-loud.json", "{\"openperiph_eq_preset\":1,\"name\":\"F\",\"gains_db\":[30,0,0,0,0,0,0,0,0,0]}" },
-            { "g-type.json", "{\"openperiph_eq_preset\":1,\"name\":\"G\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0],\"parametric\":[{\"type\":\"LP\",\"freq_hz\":100,\"gain_db\":0,\"q\":1}]}" },
-            { "h-q.json", "{\"openperiph_eq_preset\":1,\"name\":\"H\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0],\"parametric\":[{\"type\":\"PK\",\"freq_hz\":100,\"gain_db\":0,\"q\":0}]}" },
-            { "i-hz.json", "{\"openperiph_eq_preset\":1,\"name\":\"I\",\"bands_hz\":[31,62,125,250,500,1000,2000,4000,8000,16000],\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
-            { "z-dupe.json", "{\"openperiph_eq_preset\":1,\"name\":\"my \\\"bass\\\" \u00e9\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
-            { "k-noname.json", "{\"openperiph_eq_preset\":1,\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
+            { "d-ver2.json", "{\"perifericious_eq_preset\":2,\"name\":\"D\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
+            { "e-9gains.json", "{\"perifericious_eq_preset\":1,\"name\":\"E\",\"gains_db\":[0,0,0,0,0,0,0,0,0]}" },
+            { "f-loud.json", "{\"perifericious_eq_preset\":1,\"name\":\"F\",\"gains_db\":[30,0,0,0,0,0,0,0,0,0]}" },
+            { "g-type.json", "{\"perifericious_eq_preset\":1,\"name\":\"G\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0],\"parametric\":[{\"type\":\"LP\",\"freq_hz\":100,\"gain_db\":0,\"q\":1}]}" },
+            { "h-q.json", "{\"perifericious_eq_preset\":1,\"name\":\"H\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0],\"parametric\":[{\"type\":\"PK\",\"freq_hz\":100,\"gain_db\":0,\"q\":0}]}" },
+            { "i-hz.json", "{\"perifericious_eq_preset\":1,\"name\":\"I\",\"bands_hz\":[31,62,125,250,500,1000,2000,4000,8000,16000],\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
+            { "z-dupe.json", "{\"perifericious_eq_preset\":1,\"name\":\"my \\\"bass\\\" \u00e9\",\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
+            { "k-noname.json", "{\"perifericious_eq_preset\":1,\"gains_db\":[0,0,0,0,0,0,0,0,0,0]}" },
             { "l-empty.json", "" },
         };
         foreach (var kv in junk) File.WriteAllText(Path.Combine(dir, kv.Key), kv.Value, new UTF8Encoding(true));
@@ -494,7 +690,7 @@ static class EqTest
         foreach (var pr in problems) Console.WriteLine("    skipped " + pr);
         Check(problems.Count == junk.Count && junk.Keys.All(k => problems.Any(x => Path.GetFileName(x.File) == k && !string.IsNullOrEmpty(x.Reason))), "every malformed file skipped with a reason (" + problems.Count + "/" + junk.Count + ")");
         Check(string.Join(",", users.Select(u => u.Name)) == "Bass!,FPS Footsteps (2),FPS Footsteps (3),My \"Bass\" \u00e9", "good user presets still load (sorted): " + string.Join(",", users.Select(u => u.Name)));
-        var all = EqPresets.LoadAll(dir, Path.Combine(Path.GetTempPath(), "openperiph-no-such-dir"), null);
+        var all = EqPresets.LoadAll(dir, Path.Combine(Path.GetTempPath(), "perifericious-no-such-dir"), null);
         Check(all.Count == 8 + 4 && all.Take(8).All(x => x.Source == "Built-in") && all.Skip(8).All(x => x.Source == "User"), "LoadAll = built-ins then user presets");
 
         // iCUE (read-only)
@@ -504,9 +700,9 @@ static class EqTest
             Console.WriteLine("    {0,-20} {1,-8} {2}", p.Name, p.Source, string.Join(" ", p.Gains.Select(x => x.ToString("+0.0;-0.0;0", CultureInfo.InvariantCulture))));
         Check(icue.Count > 0 && icue.All(p => p.Gains.Length == 10 && p.Gains.All(g => g >= -12 && g <= 12)), "iCUE presets (or fallback) loaded, 10 gains within range");
         Check(icue.Select(p => p.Name.ToLowerInvariant()).Distinct().Count() == icue.Count, "no duplicate names");
-        var fallback = IcuePresets.Load(Path.Combine(Path.GetTempPath(), "openperiph-no-such-dir"));
+        var fallback = IcuePresets.Load(Path.Combine(Path.GetTempPath(), "perifericious-no-such-dir"));
         Check(string.Join(",", fallback.Select(p => p.Name)) == string.Join(",", EqPresets.BuiltIn.Select(p => p.Name)), "built-in fallback when iCUE files are absent");
-        var mixed = EqPresets.LoadAll(Path.Combine(Path.GetTempPath(), "openperiph-no-such-dir2"), IcuePresets.Dir, null);
+        var mixed = EqPresets.LoadAll(Path.Combine(Path.GetTempPath(), "perifericious-no-such-dir2"), IcuePresets.Dir, null);
         Check(mixed.Count >= 8 && mixed.Select(p => p.Name.ToLowerInvariant()).Distinct().Count() == mixed.Count, "LoadAll with real iCUE folder: no duplicate names (" + mixed.Count + ")");
     }
 }

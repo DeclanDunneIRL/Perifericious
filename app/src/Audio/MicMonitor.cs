@@ -2,7 +2,7 @@
 //
 // Approach (docs\Sidetone.md): Windows' own "Listen to this device" on the headset's microphone endpoint, played back
 // through the SAME headset's output endpoint, at the microphone's capture level (+ "Microphone Boost" where the driver
-// has one). It runs inside the Windows audio engine: no OpenPeriph process, thread or timer is needed while it is on,
+// has one). It runs inside the Windows audio engine: no Perifericious process, thread or timer is needed while it is on,
 // and it stays on (like the Sound control panel checkbox) until it is turned off.
 //
 // Sources:
@@ -25,7 +25,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>One headset: its microphone (capture) and output (render) endpoints, paired by Windows container id.</summary>
     public sealed class HeadsetEndpoints
@@ -50,7 +50,7 @@ namespace OpenPeriph
         }
     }
 
-    /// <summary>What Windows has now, including a listen state left on from before OpenPeriph.</summary>
+    /// <summary>What Windows has now, including a listen state left on from before Perifericious.</summary>
     public sealed class MicMonitorState
     {
         public bool Listening;

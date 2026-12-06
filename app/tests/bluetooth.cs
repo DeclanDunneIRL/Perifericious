@@ -6,7 +6,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     static class BluetoothTest
     {

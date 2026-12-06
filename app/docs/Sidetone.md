@@ -10,8 +10,8 @@ Code: `src/Audio/MicMonitor.cs`. Test: `tests/micmonitor.cs`.
 
 | Option | Result |
 |---|---|
-| 1. Windows "Listen to this device" + mic level + Microphone Boost | **Chosen.** It runs in the Windows audio engine, so OpenPeriph needs no thread, timer or process. Writes go through `IPolicyConfig::SetPropertyValue`, which the audio service performs, so **no admin rights are needed**. This was verified on this PC at medium integrity, not elevated. |
-| 2. In-app WASAPI loop (capture -> gain -> render) | Not built. It was only the fallback if option 1 needed admin rights. It would give a gain that is separate from what call partners hear. It would also need OpenPeriph running with a live audio thread. Keep it in mind if users ask for "boost without changing my call level". |
+| 1. Windows "Listen to this device" + mic level + Microphone Boost | **Chosen.** It runs in the Windows audio engine, so Perifericious needs no thread, timer or process. Writes go through `IPolicyConfig::SetPropertyValue`, which the audio service performs, so **no admin rights are needed**. This was verified on this PC at medium integrity, not elevated. |
+| 2. In-app WASAPI loop (capture -> gain -> render) | Not built. It was only the fallback if option 1 needed admin rights. It would give a gain that is separate from what call partners hear. It would also need Perifericious running with a live audio thread. Keep it in mind if users ask for "boost without changing my call level". |
 
 ### How it works
 
@@ -32,7 +32,7 @@ Code: `src/Audio/MicMonitor.cs`. Test: `tests/micmonitor.cs`.
 | `FindHeadsets(includeInactive = false)` | List of `HeadsetEndpoints`: capture and render id and name, device name, container, render form factor. `includeInactive` also lists headsets that are off or disconnected, so the UI can show a stored Listen setting. |
 | `Find(nameHint)` / `For(endpoints)` | Get a monitor. `nameHint` can be the model pack's `eq_device`, e.g. "CORSAIR VOID WIRELESS v2". |
 | `IsAvailable`, `IsAvailableFor(hint)` | Both endpoints are active now. |
-| `ReadState()` | Returns `Listening`, `TargetId`, `TargetIsHeadset`, `ListeningElsewhere` (on, but routed to another or the default device), `MicLevel`, `MicMuted` and `Boost`. This also shows a state that Windows or the user set before OpenPeriph. |
+| `ReadState()` | Returns `Listening`, `TargetId`, `TargetIsHeadset`, `ListeningElsewhere` (on, but routed to another or the default device), `MicLevel`, `MicMuted` and `Boost`. This also shows a state that Windows or the user set before Perifericious. |
 | `Enable(micLevelPercent = -1, boostDb = NaN)` | Sets the target to the headset output and reads it back, then turns listen on and reads it back. A negative percent or NaN leaves that level unchanged. Throws `DeviceException` with a short message. |
 | `Disable()` | Turns listen off. The target stays on the headset. |
 | `ReadMicLevel()`, `SetMicLevelPercent()`, `SetMicLevelDb()`, `SetMicMute()` | Microphone level with its range (`AudioLevel`: Percent, Db, MinDb, MaxDb, StepDb). |
@@ -43,7 +43,7 @@ Calls take a few ms each: enumerate 3-13 ms, a write about 3-13 ms. They can run
 
 ### Behaviour and caveats (tell the user in the UI)
 
-- **It persists.** Like the Sound control panel checkbox, Listen stays on after OpenPeriph closes and after a reboot. Nothing of OpenPeriph runs in the meantime. The card should say so and offer Off. Alternatively, the UI can turn it off on window close if we decide boost should be session-only.
+- **It persists.** Like the Sound control panel checkbox, Listen stays on after Perifericious closes and after a reboot. Nothing of Perifericious runs in the meantime. The card should say so and offer Off. Alternatively, the UI can turn it off on window close if we decide boost should be session-only.
 - **Loudness.** The copy is the mic signal at the **capture level** (+ boost), mixed into the headset output. The output volume applies to it, while hardware sidetone ignores output volume. Raising the mic level also makes you louder for call partners.
 - **Latency.** The Windows Listen path adds a short delay, measured in milliseconds rather than being instant like hardware sidetone. Together with hardware sidetone it can sound slightly doubled. Some users prefer hardware sidetone off while boosting. This was not measured here because no headset was connected; `--live` reports the timings.
 - **Bluetooth.** Listening keeps the Hands-Free mic open, so the headset stays in HFP (narrowband) mode for as long as it is on.

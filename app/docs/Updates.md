@@ -3,7 +3,7 @@
 Checks vendor feeds and can download + checksum-verify a package. **Never flashes, runs or installs anything.**
 Build deps: `Hid.cs` (not used, always compiled), `DeviceException.cs`, `Updates.cs`, `Json.cs` (the shared JSON reader, moved out of Updates.cs; `build.ps1 -Test updates -Src DeviceException.cs,Updates.cs` adds it automatically together with the rest of the core). Refs already in build.ps1 (System.Net.Http, System.Xml, System.Core). No WMI, no PowerShell.
 
-## API (namespace OpenPeriph)
+## API (namespace Perifericious)
 
 ```csharp
 static class UpdateChecker
@@ -11,7 +11,7 @@ static class UpdateChecker
   Task<string> DownloadAsync(UpdateItem item, string folder, IProgress<double> progress)
   bool  VerifyFile(string path, string sha512Base64, string sha256Hex)
   void  VerifyOrDelete(string path, string sha512Base64, string sha256Hex)
-  const string UserAgent = "OpenPeriph-update-check/0.2.0"
+  const string UserAgent = "Perifericious-update-check/0.3.0"
 
 enum UpdateStatus { UpToDate, UpdateAvailable, Unknown, NoFeed }
 

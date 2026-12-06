@@ -1,5 +1,5 @@
-// App.cs - OpenPeriph entry point. One window, no tray, no services: closing the window ends the process.
-//   OpenPeriph.exe [--page headset|keyboard|mouse|bluetooth|mixer|equalizer|updates|supported|about|<device name>]
+// App.cs - Perifericious entry point. One window, no tray, no services: closing the window ends the process.
+//   Perifericious.exe [--page headset|keyboard|mouse|bluetooth|mixer|equalizer|updates|supported|about|<device name>]
 //                  [--theme light|dark] [--screenshot <file.png>] [--scale 1.25|1.5] [--size WxH] [--scroll end|<dips>] [--timing <file>]
 //                  [--offline] [--eq-demo] [--demo <kind>:<model name text>]...   (fake devices; read by DemoDriver itself)
 using System;
@@ -7,7 +7,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     static class Timing
     {
@@ -39,13 +39,15 @@ namespace OpenPeriph
         static int Main(string[] args)
         {
             Timing.Mark("main");
+            // 0.3 renamed the app (was OpenPeriph): copy the old settings folder once, before anything reads settings or packs.
+            AppPaths.MigrateSettings();
             // Driver discovery + model packs (reflection, embedded JSON) start now on the thread pool, so the registry built
             // after the first frame finds them ready.
             DriverCatalog.WarmUp();
             // Multi-core JIT: records which methods start-up needs and pre-compiles them in parallel next time.
             try
             {
-                string prof = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenPeriph");
+                string prof = AppPaths.CacheDir;
                 System.IO.Directory.CreateDirectory(prof);
                 System.Runtime.ProfileOptimization.SetProfileRoot(prof);
                 System.Runtime.ProfileOptimization.StartProfile("startup.jitprofile");

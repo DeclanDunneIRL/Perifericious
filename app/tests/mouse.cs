@@ -16,7 +16,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>Scripted fake link: answers IRoot.getFeature from a table, everything else from a responder; records frames.</summary>
     sealed class FakeLink : IHidppLink

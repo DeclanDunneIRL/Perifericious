@@ -9,7 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
-using OpenPeriph;
+using Perifericious;
 
 sealed class FakeIo : IHcIo
 {

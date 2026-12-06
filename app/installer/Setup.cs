@@ -1,9 +1,13 @@
-// Setup.cs - OpenPeriph installer and uninstaller (C# 5, .NET Framework 4.x, no dependencies).
+// Setup.cs - Perifericious installer and uninstaller (C# 5, .NET Framework 4.x, no dependencies).
 // Per-user install: no admin rights, no services, no drivers, nothing runs in the background.
-//   OpenPeriph-Setup.exe               install / update window
-//   OpenPeriph-Setup.exe /S            silent install (add /desktop for a desktop shortcut)
+//   Perifericious-Setup.exe            install / update window
+//   Perifericious-Setup.exe /S         silent install (add /desktop for a desktop shortcut)
 //   uninstall.exe /uninstall [/S]      remove (this file is copied into the install folder as uninstall.exe)
-// The app itself is embedded as the resource "OpenPeriph.exe".
+// The app itself is embedded as the resource "Perifericious.exe".
+// Upgrading from OpenPeriph (the app's name in 0.1/0.2): its install is replaced. Its shortcuts (only those that point at
+// its exe), its Apps & features entry and the two files its installer put in %LOCALAPPDATA%\Programs\OpenPeriph
+// (OpenPeriph.exe, uninstall.exe) are removed; the folder goes only if nothing else is left in it. A desktop shortcut the
+// user had is kept (as Perifericious.lnk). Settings in %APPDATA%\OpenPeriph are kept: the app copies them on first start.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -15,30 +19,46 @@ using System.Windows.Media;
 using Microsoft.Win32;
 
 // File version / product info (Explorer > Properties > Details). Keep equal to Setup.Version.
-[assembly: AssemblyTitle("OpenPeriph Setup")]
-[assembly: AssemblyDescription("OpenPeriph installer and uninstaller")]
-[assembly: AssemblyCompany("OpenPeriph (open source)")]
-[assembly: AssemblyProduct("OpenPeriph")]
+[assembly: AssemblyTitle("Perifericious Setup")]
+[assembly: AssemblyDescription("Perifericious installer and uninstaller")]
+[assembly: AssemblyCompany("Perifericious (open source)")]
+[assembly: AssemblyProduct("Perifericious")]
 [assembly: AssemblyCopyright("Free software under the GNU GPL v3")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
-[assembly: AssemblyInformationalVersion("0.2.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyInformationalVersion("0.3.0")]
 
-namespace OpenPeriphSetup
+namespace PerifericiousSetup
 {
     static class Setup
     {
-        public const string Name = "OpenPeriph";
-        public const string Version = "0.2.0";   // must equal UiMainWindow.Version (build.ps1 -Installer checks)
-        const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenPeriph";
+        public const string Name = "Perifericious";
+        public const string Version = "0.3.0";   // must equal UiMainWindow.Version (build.ps1 -Installer checks)
+        const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Perifericious";
+        // The 0.1/0.2 install (the app was called OpenPeriph): found, upgraded over and removed. Never written.
+        public const string OldName = "OpenPeriph";
+        const string OldUninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenPeriph";
 
-        public static string InstallDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\OpenPeriph"); } }
-        public static string AppExe { get { return Path.Combine(InstallDir, "OpenPeriph.exe"); } }
+        static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
+        static string Roaming { get { return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); } }
+        static string Programs { get { return Environment.GetFolderPath(Environment.SpecialFolder.Programs); } }
+        static string Desktop { get { return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } }
+
+        public static string InstallDir { get { return Path.Combine(Local, @"Programs\Perifericious"); } }
+        public static string AppExe { get { return Path.Combine(InstallDir, "Perifericious.exe"); } }
         static string Uninstaller { get { return Path.Combine(InstallDir, "uninstall.exe"); } }
-        static string StartMenuLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "OpenPeriph.lnk"); } }
-        static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "OpenPeriph.lnk"); } }
-        static string SettingsDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenPeriph"); } }
-        static string CacheDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenPeriph"); } }
+        static string StartMenuLink { get { return Path.Combine(Programs, "Perifericious.lnk"); } }
+        public static string DesktopLink { get { return Path.Combine(Desktop, "Perifericious.lnk"); } }
+        static string SettingsDir { get { return Path.Combine(Roaming, "Perifericious"); } }
+        static string CacheDir { get { return Path.Combine(Local, "Perifericious"); } }
+
+        static string OldInstallDir { get { return Path.Combine(Local, @"Programs\OpenPeriph"); } }
+        static string OldAppExe { get { return Path.Combine(OldInstallDir, "OpenPeriph.exe"); } }
+        static string OldUninstaller { get { return Path.Combine(OldInstallDir, "uninstall.exe"); } }
+        static string OldStartMenuLink { get { return Path.Combine(Programs, "OpenPeriph.lnk"); } }
+        public static string OldDesktopLink { get { return Path.Combine(Desktop, "OpenPeriph.lnk"); } }
+        static string OldSettingsDir { get { return Path.Combine(Roaming, "OpenPeriph"); } }
+        static string OldCacheDir { get { return Path.Combine(Local, "OpenPeriph"); } }
 
         [STAThread]
         static int Main(string[] args)
@@ -50,7 +70,8 @@ namespace OpenPeriphSetup
             {
                 if (silent)
                 {
-                    if (uninstall) Uninstall(false); else Install(desktop);
+                    // silent: an upgrade or reinstall keeps the desktop shortcut the user already had
+                    if (uninstall) Uninstall(false); else Install(desktop || OldLink(OldDesktopLink) || OurLink(DesktopLink));
                     return 0;
                 }
                 var app = new Application();
@@ -58,7 +79,7 @@ namespace OpenPeriphSetup
             }
             catch (Exception e)
             {
-                if (!silent) MessageBox.Show(e.Message, "OpenPeriph setup", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (!silent) MessageBox.Show(e.Message, "Perifericious setup", MessageBoxButton.OK, MessageBoxImage.Error);
                 return 1;
             }
         }
@@ -72,12 +93,37 @@ namespace OpenPeriphSetup
             }
         }
 
-        /// <summary>Copies of OpenPeriph started from the install folder (they lock the exe).</summary>
+        /// <summary>The version of an OpenPeriph 0.1/0.2 install ("0.2.0"; "an older version" when only its files or
+        /// shortcuts are left), or null when there is none.</summary>
+        public static string OldInstalledVersion
+        {
+            get
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(OldUninstallKey))
+                    {
+                        var v = k == null ? null : k.GetValue("DisplayVersion") as string;
+                        if (!string.IsNullOrEmpty(v)) return v;
+                        if (k != null || File.Exists(OldAppExe) || OldLink(OldStartMenuLink) || OldLink(OldDesktopLink)) return "an older version";
+                    }
+                }
+                catch { }
+                return null;
+            }
+        }
+
+        /// <summary>Copies of Perifericious (or OpenPeriph 0.1/0.2) started from their install folders (they lock the exe).</summary>
         public static Process[] RunningCopies()
         {
-            return Process.GetProcessesByName("OpenPeriph").Where(p =>
+            return Running("Perifericious", AppExe).Concat(Running("OpenPeriph", OldAppExe)).ToArray();
+        }
+
+        static Process[] Running(string name, string exe)
+        {
+            return Process.GetProcessesByName(name).Where(p =>
             {
-                try { return string.Equals(p.MainModule.FileName, AppExe, StringComparison.OrdinalIgnoreCase); }
+                try { return string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase); }
                 catch { return false; }
             }).ToArray();
         }
@@ -91,12 +137,12 @@ namespace OpenPeriphSetup
 
         public static void Install(bool desktopShortcut)
         {
-            if (!CloseRunning()) throw new Exception("OpenPeriph is still open. Close it and try again.");
+            if (!CloseRunning()) throw new Exception("Perifericious is still open. Close it and try again.");
             Directory.CreateDirectory(InstallDir);
 
             // App: write to a temp name first so a failed copy never leaves a half-written exe.
             string tmp = AppExe + ".new";
-            using (var src = Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenPeriph.exe"))
+            using (var src = Assembly.GetExecutingAssembly().GetManifestResourceStream("Perifericious.exe"))
             {
                 if (src == null) throw new Exception("This setup file is damaged (the app is missing from it).");
                 using (var dst = File.Create(tmp)) src.CopyTo(dst);
@@ -110,14 +156,17 @@ namespace OpenPeriphSetup
                 File.Copy(self, Uninstaller, true);
 
             MakeShortcut(StartMenuLink);
+            // exactly what the caller asked for (the setup window's box starts ticked when a shortcut exists, so an upgrade keeps
+            // it unless the user unticks it; then our own desktop shortcut goes)
             if (desktopShortcut) MakeShortcut(DesktopLink);
+            else if (OurLink(DesktopLink)) TryDelete(DesktopLink);
 
             // Shows up in Settings > Apps > Installed apps, with an Uninstall button.
             using (var k = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
                 k.SetValue("DisplayName", Name);
                 k.SetValue("DisplayVersion", Version);
-                k.SetValue("Publisher", "OpenPeriph (open source)");
+                k.SetValue("Publisher", "Perifericious (open source)");
                 k.SetValue("DisplayIcon", AppExe + ",0");
                 k.SetValue("InstallLocation", InstallDir);
                 k.SetValue("UninstallString", "\"" + Uninstaller + "\" /uninstall");
@@ -127,17 +176,52 @@ namespace OpenPeriphSetup
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }
+
+            RemoveOldInstall();
+        }
+
+        /// <summary>Removes an OpenPeriph 0.1/0.2 install: its shortcuts (only those pointing at its exe), its Apps & features
+        /// entry, the files its installer put in its folder, and its start-up cache. Its settings stay.</summary>
+        static void RemoveOldInstall()
+        {
+            if (OldLink(OldStartMenuLink)) TryDelete(OldStartMenuLink);
+            if (OldLink(OldDesktopLink)) TryDelete(OldDesktopLink);
+            try { Registry.CurrentUser.DeleteSubKeyTree(OldUninstallKey, false); } catch { }
+            TryDelete(OldAppExe);
+            TryDelete(OldAppExe + ".new");     // its installer's temp name
+            TryDelete(OldUninstaller);
+            try { Directory.Delete(OldInstallDir, false); } catch { }   // only if empty: never removes files it didn't put there
+            try { if (Directory.Exists(OldCacheDir)) Directory.Delete(OldCacheDir, true); } catch { }   // start-up speed cache only
+        }
+
+        /// <summary>The shortcut exists and opens the installed Perifericious exe.</summary>
+        static bool OurLink(string link)
+        {
+            if (!File.Exists(link)) return false;
+            try { return string.Equals(Path.GetFullPath(ShortcutTarget(link) ?? ""), AppExe, StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
+        /// <summary>The shortcut exists and opens the OpenPeriph 0.1/0.2 exe (the one its installer made).</summary>
+        static bool OldLink(string link)
+        {
+            if (!File.Exists(link)) return false;
+            try { return string.Equals(Path.GetFullPath(ShortcutTarget(link) ?? ""), OldAppExe, StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
         }
 
         public static void Uninstall(bool removeSettings)
         {
-            if (!CloseRunning()) throw new Exception("OpenPeriph is still open. Close it and try again.");
+            if (!CloseRunning()) throw new Exception("Perifericious is still open. Close it and try again.");
             TryDelete(StartMenuLink);
             TryDelete(DesktopLink);
             TryDelete(AppExe);
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
             try { if (Directory.Exists(CacheDir)) Directory.Delete(CacheDir, true); } catch { }   // start-up speed cache only
-            if (removeSettings) { try { if (Directory.Exists(SettingsDir)) Directory.Delete(SettingsDir, true); } catch { } }
+            RemoveOldInstall();   // whatever is left of an OpenPeriph 0.1/0.2 install
+            if (removeSettings)
+                foreach (var d in new[] { SettingsDir, OldSettingsDir })   // both names: 0.3 copied the old folder, it did not move it
+                    try { if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
 
             // A running exe can't delete itself: if we are the installed uninstaller, a hidden cmd removes it a moment after we exit.
             string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
@@ -169,10 +253,19 @@ namespace OpenPeriphSetup
             finally { System.Runtime.InteropServices.Marshal.ReleaseComObject(shell); }
         }
 
+        /// <summary>Where a .lnk points (read only; nothing is saved).</summary>
+        static string ShortcutTarget(string link)
+        {
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            dynamic shell = Activator.CreateInstance(t);
+            try { dynamic s = shell.CreateShortcut(link); return (string)s.TargetPath; }
+            finally { System.Runtime.InteropServices.Marshal.ReleaseComObject(shell); }
+        }
+
         static void TryDelete(string f) { try { if (File.Exists(f)) File.Delete(f); } catch { } }
     }
 
-    /// <summary>One small window, themed like the app (dark/light from Windows, Windows accent colour).</summary>
+    /// <summary>One small window, themed like the app (dark/light from Windows, the app's hot pink accent).</summary>
     sealed class SetupWindow : Window
     {
         readonly bool uninstall;
@@ -191,13 +284,13 @@ namespace OpenPeriphSetup
             border = Solid(light ? "#E2E2E7" : "#33333A");
             text = Solid(light ? "#1A1A1F" : "#F1F1F4");
             dim = Solid(light ? "#5C5C66" : "#A6A6B0");
-            Color a = AccentColor(light);
+            Color a = Color.FromRgb(0xFF, 0x3C, 0xAC);   // #FF3CAC, the app's accent
             accent = new SolidColorBrush(a);
             onAccent = (0.2126 * a.R + 0.7152 * a.G + 0.0722 * a.B) / 255.0 > 0.55 ? Solid("#101014") : Brushes.White;
             var bgc = ((SolidColorBrush)bg).Color; var txc = ((SolidColorBrush)text).Color;
             SourceInitialized += (s, e) => ApplyChrome(light, bgc, txc);
 
-            Title = uninstall ? "Remove OpenPeriph" : "Install OpenPeriph";
+            Title = uninstall ? "Remove Perifericious" : "Install Perifericious";
             Width = 480; SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -212,7 +305,7 @@ namespace OpenPeriphSetup
             catch { }
 
             var root = new StackPanel { Margin = new Thickness(28, 24, 28, 24) };
-            root.Children.Add(new TextBlock { Text = "OpenPeriph", FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = text });
+            root.Children.Add(new TextBlock { Text = "Perifericious", FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = text });
             root.Children.Add(body);
             status.Foreground = dim; status.TextWrapping = TextWrapping.Wrap; status.Margin = new Thickness(0, 14, 0, 0);
             status.Visibility = Visibility.Collapsed;
@@ -226,21 +319,24 @@ namespace OpenPeriphSetup
 
         void ShowInstall()
         {
-            string installed = Setup.InstalledVersion;
-            body.Children.Add(Para(installed == null ? "Headset, keyboard, mouse and updates in one small app."
+            string installed = Setup.InstalledVersion, old = installed == null ? Setup.OldInstalledVersion : null;
+            if (old != null) installed = "old";
+            body.Children.Add(Para(old != null ? "OpenPeriph " + (old.StartsWith("an ") ? "(" + old + ")" : old) + " is installed. This replaces it with " +
+                                                 "Perifericious " + Setup.Version + " (its new name) and keeps your settings."
+                : installed == null ? "Headset, keyboard, mouse and updates in one small app."
                 : installed == Setup.Version ? "Version " + installed + " is already installed. Reinstalling keeps your settings."
                 : "Version " + installed + " is installed. This updates it to " + Setup.Version + " and keeps your settings."));
             body.Children.Add(Para("Installs for you only: no admin rights, no drivers, nothing running in the background. About 0.5 MB.", dim, 13));
             body.Children.Add(Para(Setup.InstallDir, dim, 12));
-            var desktop = Check("Desktop shortcut", false);
-            var open = Check("Open OpenPeriph when done", true);
+            var desktop = Check("Desktop shortcut", File.Exists(Setup.DesktopLink) || File.Exists(Setup.OldDesktopLink));
+            var open = Check("Open Perifericious when done", true);
             body.Children.Add(desktop); body.Children.Add(open);
 
             var go = Primary(installed == null ? "Install" : installed == Setup.Version ? "Reinstall" : "Update");
             go.Click += (s, e) => Run(() => Setup.Install(desktop.IsChecked == true), () =>
             {
                 if (open.IsChecked == true) { try { Process.Start(Setup.AppExe); } catch { } Close(); return; }
-                Done("Installed. Find OpenPeriph in the Start menu. Remove it any time from Settings > Apps.");
+                Done("Installed. Find Perifericious in the Start menu. Remove it any time from Settings > Apps.");
             });
             buttons.Children.Add(Secondary("Cancel", Close));
             buttons.Children.Add(go);
@@ -248,11 +344,11 @@ namespace OpenPeriphSetup
 
         void ShowUninstall()
         {
-            body.Children.Add(Para("Remove OpenPeriph from this PC? Your devices keep their current settings."));
-            var settings = Check("Also remove my OpenPeriph settings", false);
+            body.Children.Add(Para("Remove Perifericious from this PC? Your devices keep their current settings."));
+            var settings = Check("Also remove my settings (presets, device files, page memory)", false);
             body.Children.Add(settings);
             var go = Primary("Remove");
-            go.Click += (s, e) => Run(() => Setup.Uninstall(settings.IsChecked == true), () => Done("OpenPeriph has been removed."));
+            go.Click += (s, e) => Run(() => Setup.Uninstall(settings.IsChecked == true), () => Done("Perifericious has been removed."));
             buttons.Children.Add(Secondary("Cancel", Close));
             buttons.Children.Add(go);
         }
@@ -261,7 +357,7 @@ namespace OpenPeriphSetup
         {
             if (Setup.RunningCopies().Length > 0)
             {
-                var r = MessageBox.Show(this, "OpenPeriph is open. Close it and continue?", Title, MessageBoxButton.OKCancel, MessageBoxImage.Question);
+                var r = MessageBox.Show(this, "Perifericious is open. Close it and continue?", Title, MessageBoxButton.OKCancel, MessageBoxImage.Question);
                 if (r != MessageBoxResult.OK) return;
             }
             buttons.IsEnabled = false;
@@ -327,21 +423,6 @@ namespace OpenPeriphSetup
         {
             try { using (var k = Registry.CurrentUser.OpenSubKey(key)) { object v = k == null ? null : k.GetValue(name); return v is int ? (int)v : fallback; } }
             catch { return fallback; }
-        }
-
-        // Same accent as the app (UiTheme.ReadAccent): AccentPalette light2 on dark backgrounds, dark1 on light ones.
-        static Color AccentColor(bool light)
-        {
-            try
-            {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"))
-                {
-                    var p = k == null ? null : k.GetValue("AccentPalette") as byte[];
-                    if (p != null && p.Length >= 32) { int i = (light ? 4 : 1) * 4; return Color.FromRgb(p[i], p[i + 1], p[i + 2]); }
-                }
-            }
-            catch { }
-            return light ? Color.FromRgb(0x00, 0x5F, 0xB8) : Color.FromRgb(0x60, 0xCD, 0xFF);
         }
 
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);

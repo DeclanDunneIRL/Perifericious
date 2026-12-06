@@ -1,22 +1,36 @@
-// UiTheme.cs - colours (light/dark + Windows accent), control styles and window chrome. C# 5.
+// UiTheme.cs - the "Neon arcade" look: colours (dark + light), the pink -> cyan signature gradients, the glow effects, control
+// templates and window chrome. Every token is listed in docs\Design.md. C# 5.
+//   Solid brushes (SolidColorBrush, readable with UiTheme.Get): Bg Rail Card Raised Control Hover Press NavSel Stroke StrokeStrong
+//     Text TextDim TextFaint TextDecor Track ThumbFill ScrollThumb Focus Good/GoodSoft Warn/WarnSoft Bad/BadSoft Neutral/NeutralSoft
+//     Backdrop Accent AccentText AccentSoft Accent2 Violet OnGradient GradHover GradPress MarkBg
+//   Gradients (LinearGradientBrush): AccentGradient (horizontal) AccentGradientV (vertical) AccentGradientD (diagonal)
+//     AccentLine (thin strokes) AccentArea (soft fill under a curve) WordmarkGradient PageWash (window shell only)
+//   Effects (frozen DropShadowEffect): GlowFx (hovered primary button) GlowSoftFx (small active marks)
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using Microsoft.Win32;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     static class UiTheme
     {
         public static bool IsDark { get; private set; }
+        /// <summary>The solid accent of the current theme (text-safe: hot pink in dark, deep pink in light).</summary>
         public static Color AccentColor { get; private set; }
         public static string Forced;   // "light", "dark" or null = follow Windows
         public static readonly FontFamily Font = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        public static readonly FontFamily DisplayFont = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        public static readonly FontFamily DisplayFont = new FontFamily("Segoe UI Variable Display, Segoe UI");
         public static readonly FontFamily Icons = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+        /// <summary>Signature colours: hot pink, cyan and electric violet (the gradient runs Pink -> Cyan).</summary>
+        public static readonly Color Pink = Color.FromRgb(0xFF, 0x3C, 0xAC), Cyan = Color.FromRgb(0x2B, 0xD2, 0xFF), VioletPop = Color.FromRgb(0x7B, 0x5C, 0xFF);
+        /// <summary>Middle stop of the signature gradient (light violet: dark ink text stays >= 5.9:1 across the whole gradient).</summary>
+        public static readonly Color GradMid = Color.FromRgb(0xA0, 0x7C, 0xFF);
 
         static ResourceDictionary res;
 
@@ -24,85 +38,160 @@ namespace OpenPeriph
         {
             res = appResources;
             res.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(StylesXaml));
+            // sizes that follow the window width (K.SetCompact swaps them below K.CompactWidth)
+            res["ChipPad"] = new Thickness(14, 4, 14, 4);
+            res["ChipMinW"] = 44.0;
+            res["ChipGap"] = new Thickness(0, 0, 8, 8);
             Apply();
         }
 
-        /// <summary>(Re)reads the Windows theme + accent and updates every themed brush.</summary>
+        /// <summary>(Re)reads the Windows light/dark setting and updates every themed brush.</summary>
         public static void Apply()
         {
             bool dark = Forced == "dark" || (Forced != "light" && SystemPrefersDark());
             IsDark = dark;
-            Color accent = ReadAccent(dark);
-            AccentColor = accent;
-            double lum = (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255.0;
-            Color onAccent = lum > 0.55 ? C(0x10, 0x10, 0x14) : Colors.White;
 
             if (dark)
             {
-                Set("Bg", C(0x1A, 0x1A, 0x1E));
-                Set("Card", C(0x23, 0x23, 0x28));
-                Set("Control", C(0x2C, 0x2C, 0x32));
-                Set("Hover", Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                Set("Press", Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
-                Set("NavSel", C(0x2A, 0x2A, 0x30));
-                Set("Stroke", C(0x33, 0x33, 0x3A));
-                Set("StrokeStrong", C(0x48, 0x48, 0x52));
-                Set("Text", C(0xF1, 0xF1, 0xF4));
-                Set("TextDim", C(0xA6, 0xA6, 0xB0));
-                Set("TextFaint", C(0x8E, 0x8E, 0x98));   // >= 4.5:1 on Card (WCAG AA): used for hints/notes
-                Set("TextDecor", C(0x70, 0x70, 0x7A));   // purely decorative text only (version footer)
-                Set("Track", C(0x3A, 0x3A, 0x42));
-                Set("ThumbFill", C(0x2C, 0x2C, 0x32));
-                Set("ScrollThumb", Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF));
-                Set("Good", C(0x4A, 0xC2, 0x6B)); Set("GoodSoft", Color.FromArgb(0x24, 0x4A, 0xC2, 0x6B));
-                Set("Warn", C(0xE3, 0xA8, 0x37)); Set("WarnSoft", Color.FromArgb(0x24, 0xE3, 0xA8, 0x37));
-                Set("Bad", C(0xF2, 0x6D, 0x63)); Set("BadSoft", Color.FromArgb(0x24, 0xF2, 0x6D, 0x63));
-                Set("Neutral", C(0x8A, 0x8A, 0x94)); Set("NeutralSoft", Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
-                Set("Backdrop", Color.FromArgb(0x99, 0x00, 0x00, 0x00));
-                Set("AccentSoft", Color.FromArgb(0x2E, accent.R, accent.G, accent.B));
+                Set("Bg", C(0x0E, 0x0B, 0x1A));
+                Set("Rail", C(0x0A, 0x08, 0x14));
+                Set("Card", C(0x17, 0x12, 0x30));
+                Set("Raised", C(0x21, 0x1A, 0x42));          // popups, menus, tooltips
+                Set("Control", C(0x1F, 0x19, 0x3E));
+                Set("Hover", Color.FromArgb(0x1A, 0xC8, 0xB4, 0xFF));
+                Set("Press", Color.FromArgb(0x10, 0xC8, 0xB4, 0xFF));
+                Set("NavSel", C(0x2A, 0x1F, 0x55));
+                Set("Stroke", C(0x2A, 0x21, 0x50));
+                Set("StrokeStrong", C(0x3D, 0x32, 0x73));
+                Set("Text", C(0xF4, 0xF0, 0xFF));
+                Set("TextDim", C(0xB9, 0xB0, 0xD9));
+                Set("TextFaint", C(0x90, 0x88, 0xB5));   // 5.4:1 on Card (WCAG AA): hints/notes
+                Set("TextDecor", C(0x6A, 0x61, 0x92));   // purely decorative text only (version footer)
+                Set("Track", C(0x2B, 0x23, 0x50));
+                Set("ThumbFill", C(0xFF, 0xFF, 0xFF));
+                Set("ScrollThumb", Color.FromArgb(0x50, 0xC8, 0xB4, 0xFF));
+                Set("Focus", C(0x2B, 0xD2, 0xFF));
+                Set("Good", C(0x3E, 0xE0, 0xA0)); Set("GoodSoft", Color.FromArgb(0x26, 0x3E, 0xE0, 0xA0));
+                Set("Warn", C(0xFF, 0xC2, 0x4B)); Set("WarnSoft", Color.FromArgb(0x26, 0xFF, 0xC2, 0x4B));
+                Set("Bad", C(0xFF, 0x6B, 0x5E)); Set("BadSoft", Color.FromArgb(0x2A, 0xFF, 0x6B, 0x5E));
+                Set("Neutral", C(0x95, 0x8D, 0xBA)); Set("NeutralSoft", Color.FromArgb(0x1F, 0xC8, 0xB4, 0xFF));
+                Set("Backdrop", Color.FromArgb(0xB0, 0x05, 0x03, 0x0E));
+                Set("Accent", Pink);
+                Set("AccentText", C(0x1A, 0x05, 0x26));
+                Set("AccentSoft", Color.FromArgb(0x2E, 0xFF, 0x3C, 0xAC));
+                Set("Accent2", Cyan);
+                Set("Violet", C(0x9C, 0x85, 0xFF));
+                Set("MarkBg", C(0x1E, 0x15, 0x42));
+                SetGrad("AccentLine", Pink, Cyan, 0, 0, 1, 0);
+                SetGrad("AccentArea", Color.FromArgb(0x48, 0xFF, 0x3C, 0xAC), Color.FromArgb(0x48, 0x2B, 0xD2, 0xFF), 0, 0, 1, 0);
+                SetGrad3("WordmarkGradient", Pink, C(0xA8, 0x6C, 0xFF), Cyan, 0, 0, 1, 0);
+                SetGlow("GlowFx", Pink, 16, 0.6);
+                SetGlow("GlowSoftFx", Pink, 8, 0.7);
+                AccentColor = Pink;
             }
             else
             {
-                Set("Bg", C(0xF4, 0xF4, 0xF6));
+                Set("Bg", C(0xF6, 0xF3, 0xFF));
+                Set("Rail", C(0xEF, 0xEA, 0xFE));
                 Set("Card", C(0xFF, 0xFF, 0xFF));
-                Set("Control", C(0xFA, 0xFA, 0xFB));
-                Set("Hover", Color.FromArgb(0x0C, 0x00, 0x00, 0x00));
-                Set("Press", Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-                Set("NavSel", C(0xE6, 0xE6, 0xEB));
-                Set("Stroke", C(0xE2, 0xE2, 0xE7));
-                Set("StrokeStrong", C(0xC8, 0xC8, 0xD0));
-                Set("Text", C(0x1A, 0x1A, 0x1F));
-                Set("TextDim", C(0x5C, 0x5C, 0x66));
-                Set("TextFaint", C(0x6E, 0x6E, 0x78));   // >= 4.5:1 on white (WCAG AA)
-                Set("TextDecor", C(0x96, 0x96, 0xA0));
-                Set("Track", C(0xDC, 0xDC, 0xE3));
+                Set("Raised", C(0xFF, 0xFF, 0xFF));
+                Set("Control", C(0xFA, 0xF8, 0xFF));
+                Set("Hover", Color.FromArgb(0x10, 0x5B, 0x3D, 0xD6));
+                Set("Press", Color.FromArgb(0x1C, 0x5B, 0x3D, 0xD6));
+                Set("NavSel", C(0xE4, 0xDB, 0xFF));
+                Set("Stroke", C(0xE3, 0xDC, 0xFA));
+                Set("StrokeStrong", C(0xCB, 0xC0, 0xF0));
+                Set("Text", C(0x1B, 0x14, 0x30));
+                Set("TextDim", C(0x57, 0x4D, 0x79));
+                Set("TextFaint", C(0x6C, 0x63, 0x90));   // 5.5:1 on white, 5.0:1 on Bg (WCAG AA)
+                Set("TextDecor", C(0x9F, 0x97, 0xBF));
+                Set("Track", C(0xE6, 0xE0, 0xF8));
                 Set("ThumbFill", C(0xFF, 0xFF, 0xFF));
-                Set("ScrollThumb", Color.FromArgb(0x50, 0x00, 0x00, 0x00));
-                Set("Good", C(0x1A, 0x7F, 0x37)); Set("GoodSoft", Color.FromArgb(0x1F, 0x1A, 0x9F, 0x47));
-                Set("Warn", C(0x9A, 0x67, 0x00)); Set("WarnSoft", Color.FromArgb(0x24, 0xD4, 0x9A, 0x10));
-                Set("Bad", C(0xC4, 0x2B, 0x1C)); Set("BadSoft", Color.FromArgb(0x1C, 0xC4, 0x2B, 0x1C));
-                Set("Neutral", C(0x6E, 0x6E, 0x78)); Set("NeutralSoft", Color.FromArgb(0x12, 0x00, 0x00, 0x00));
-                Set("Backdrop", Color.FromArgb(0x55, 0x00, 0x00, 0x00));
-                Set("AccentSoft", Color.FromArgb(0x22, accent.R, accent.G, accent.B));
+                Set("ScrollThumb", Color.FromArgb(0x55, 0x5B, 0x3D, 0xD6));
+                Set("Focus", C(0x08, 0x76, 0x9F));
+                Set("Good", C(0x0B, 0x7A, 0x53)); Set("GoodSoft", Color.FromArgb(0x1F, 0x12, 0xB0, 0x7A));
+                Set("Warn", C(0x98, 0x56, 0x00)); Set("WarnSoft", Color.FromArgb(0x26, 0xF0, 0xA5, 0x00));
+                Set("Bad", C(0xCC, 0x2E, 0x3E)); Set("BadSoft", Color.FromArgb(0x1C, 0xE0, 0x30, 0x40));
+                Set("Neutral", C(0x6C, 0x63, 0x90)); Set("NeutralSoft", Color.FromArgb(0x14, 0x3B, 0x2A, 0x80));
+                Set("Backdrop", Color.FromArgb(0x73, 0x1B, 0x14, 0x30));
+                Set("Accent", C(0xC7, 0x13, 0x7D));
+                Set("AccentText", Colors.White);
+                Set("AccentSoft", Color.FromArgb(0x1F, 0xFF, 0x3C, 0xAC));
+                Set("Accent2", C(0x08, 0x76, 0x9F));
+                Set("Violet", C(0x5B, 0x3F, 0xD9));
+                Set("MarkBg", C(0x1E, 0x15, 0x42));
+                SetGrad("AccentLine", C(0xE0, 0x18, 0x7F), C(0x0F, 0x9B, 0xD0), 0, 0, 1, 0);
+                SetGrad("AccentArea", Color.FromArgb(0x30, 0xFF, 0x3C, 0xAC), Color.FromArgb(0x30, 0x2B, 0xD2, 0xFF), 0, 0, 1, 0);
+                SetGrad3("WordmarkGradient", C(0xE0, 0x18, 0x7F), C(0x7B, 0x4D, 0xFF), C(0x0F, 0x9B, 0xD0), 0, 0, 1, 0);
+                SetGlow("GlowFx", Pink, 14, 0.4);
+                SetGlow("GlowSoftFx", Pink, 8, 0.45);
+                AccentColor = C(0xC7, 0x13, 0x7D);
             }
-            Set("Accent", accent);
-            Set("AccentText", onAccent);
+            // the signature gradient is the same in both themes; text on it is always dark ink (>= 5.9:1 everywhere on it)
+            // (3 stops: a light violet middle keeps the blend saturated instead of a muddy lavender)
+            SetGrad3("AccentGradient", Pink, GradMid, Cyan, 0, 0, 1, 0);
+            SetGrad3("AccentGradientV", Pink, GradMid, Cyan, 0, 0, 0, 1);
+            SetGrad3("AccentGradientD", Pink, GradMid, Cyan, 0, 0, 1, 1);
+            // a faint pink/violet wash in the top right of the page area (static, linear: cheap in software rendering)
+            var wash = new LinearGradientBrush { StartPoint = new Point(1, 0), EndPoint = new Point(0.3, 0.75) };
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(dark ? 0x26 : 0x1A), 0xFF, 0x3C, 0xAC), 0));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(dark ? 0x12 : 0x0E), 0x7B, 0x5C, 0xFF), 0.45));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0x7B, 0x5C, 0xFF), 1));
+            wash.Freeze();
+            res["PageWash"] = wash;
+            Set("OnGradient", C(0x14, 0x06, 0x1F));
+            Set("GradHover", Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+            Set("GradPress", Color.FromArgb(0x1E, 0x00, 0x00, 0x00));
             var h = Changed; if (h != null) h();
         }
 
         /// <summary>Raised (UI thread) after the colours were re-read: custom-drawn controls repaint.</summary>
         public static event Action Changed;
 
+        /// <summary>Colour of a solid brush key (Magenta if the key is not a solid brush, e.g. a gradient).</summary>
         public static Color Get(string key)
         {
             var b = res[key] as SolidColorBrush;
             return b == null ? Colors.Magenta : b.Color;
         }
 
+        /// <summary>Any themed brush (solid or gradient) by key, or null.</summary>
+        public static Brush Brush(string key) { return res == null ? null : res[key] as Brush; }
+
+        /// <summary>A new frozen pink -> cyan gradient along the given direction (0..1 box coordinates).</summary>
+        public static LinearGradientBrush Gradient(double x0, double y0, double x1, double y1)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(x0, y0), EndPoint = new Point(x1, y1) };
+            g.GradientStops.Add(new GradientStop(Pink, 0)); g.GradientStops.Add(new GradientStop(GradMid, 0.5)); g.GradientStops.Add(new GradientStop(Cyan, 1));
+            g.Freeze();
+            return g;
+        }
+
         static void Set(string key, Color c)
         {
             var b = new SolidColorBrush(c); b.Freeze();
             res[key] = b;
+        }
+
+        static void SetGrad(string key, Color a, Color b, double x0, double y0, double x1, double y1)
+        {
+            var g = new LinearGradientBrush(a, b, new Point(x0, y0), new Point(x1, y1)); g.Freeze();
+            res[key] = g;
+        }
+
+        static void SetGrad3(string key, Color a, Color m, Color b, double x0, double y0, double x1, double y1)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(x0, y0), EndPoint = new Point(x1, y1) };
+            g.GradientStops.Add(new GradientStop(a, 0)); g.GradientStops.Add(new GradientStop(m, 0.5)); g.GradientStops.Add(new GradientStop(b, 1));
+            g.Freeze();
+            res[key] = g;
+        }
+
+        static void SetGlow(string key, Color c, double blur, double opacity)
+        {
+            var e = new DropShadowEffect { Color = c, BlurRadius = blur, ShadowDepth = 0, Opacity = opacity, RenderingBias = RenderingBias.Performance };
+            e.Freeze();
+            res[key] = e;
         }
 
         static Color C(byte r, byte g, byte b) { return Color.FromRgb(r, g, b); }
@@ -124,32 +213,6 @@ namespace OpenPeriph
             return false;
         }
 
-        // AccentPalette: 8 RGBA entries, light3, light2, light1, accent, dark1, dark2, dark3, (unused).
-        // Windows 11 itself uses light2 on dark backgrounds and dark1 on light backgrounds.
-        static Color ReadAccent(bool dark)
-        {
-            try
-            {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"))
-                {
-                    var p = k == null ? null : k.GetValue("AccentPalette") as byte[];
-                    if (p != null && p.Length >= 32)
-                    {
-                        int i = (dark ? 1 : 4) * 4;
-                        return Color.FromRgb(p[i], p[i + 1], p[i + 2]);
-                    }
-                }
-            }
-            catch { }
-            try
-            {
-                var g = SystemParameters.WindowGlassColor;
-                if (g.A > 0) return Color.FromRgb(g.R, g.G, g.B);
-            }
-            catch { }
-            return dark ? C(0x60, 0xCD, 0xFF) : C(0x00, 0x5F, 0xB8);
-        }
-
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         /// <summary>Dark/light title bar and (Windows 11) caption colour matching the app background.</summary>
@@ -161,7 +224,7 @@ namespace OpenPeriph
                 if (h == IntPtr.Zero) return;
                 int dark = IsDark ? 1 : 0;
                 DwmSetWindowAttribute(h, 20, ref dark, 4);            // DWMWA_USE_IMMERSIVE_DARK_MODE
-                Color bg = Get("Bg"), tx = Get("Text"), st = Get("Stroke");
+                Color bg = Get("Rail"), tx = Get("Text"), st = Get("Stroke");
                 int cap = bg.R | (bg.G << 8) | (bg.B << 16);
                 int txt = tx.R | (tx.G << 8) | (tx.B << 16);
                 int brd = st.R | (st.G << 8) | (st.B << 16);
@@ -173,33 +236,41 @@ namespace OpenPeriph
         }
 
         // ------------------------------------------------------------------ control templates
+        // Radii: cards 16, inputs 10, small rows/menus 8, buttons/chips/switches/tags = pills. Glow (GlowFx/GlowSoftFx) is set
+        // only by triggers on hovered/active primary elements; nothing animates continuously.
         const string StylesXaml = @"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
 
   <!-- keyboard focus ring: shown only for keyboard navigation (FocusVisualStyle), never on mouse clicks -->
   <Style x:Key='FocusRing'>
     <Setter Property='Control.Template'><Setter.Value><ControlTemplate>
-      <Border Margin='-3' CornerRadius='8' BorderThickness='2' BorderBrush='{DynamicResource Accent}' SnapsToDevicePixels='True'/>
+      <Border Margin='-3' CornerRadius='19' BorderThickness='2' BorderBrush='{DynamicResource Focus}' SnapsToDevicePixels='True'/>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key='FocusRingBox'>
+    <Setter Property='Control.Template'><Setter.Value><ControlTemplate>
+      <Border Margin='-3' CornerRadius='13' BorderThickness='2' BorderBrush='{DynamicResource Focus}' SnapsToDevicePixels='True'/>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key='FocusRingRound'>
     <Setter Property='Control.Template'><Setter.Value><ControlTemplate>
-      <Ellipse Margin='-2' StrokeThickness='2' Stroke='{DynamicResource Accent}'/>
+      <Ellipse Margin='-2' StrokeThickness='2' Stroke='{DynamicResource Focus}'/>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key='FocusRingInset'>
     <Setter Property='Control.Template'><Setter.Value><ControlTemplate>
-      <Border Margin='1' CornerRadius='6' BorderThickness='2' BorderBrush='{DynamicResource Accent}' SnapsToDevicePixels='True'/>
+      <Border Margin='1' CornerRadius='9' BorderThickness='2' BorderBrush='{DynamicResource Focus}' SnapsToDevicePixels='True'/>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <!-- secondary button: quiet pill (Control fill, hairline border) -->
   <Style x:Key='Btn' TargetType='Button'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Background' Value='{DynamicResource Control}'/>
-    <Setter Property='BorderBrush' Value='{DynamicResource Stroke}'/>
+    <Setter Property='BorderBrush' Value='{DynamicResource StrokeStrong}'/>
     <Setter Property='BorderThickness' Value='1'/>
-    <Setter Property='Padding' Value='14,6'/>
+    <Setter Property='Padding' Value='16,6'/>
     <Setter Property='MinHeight' Value='32'/>
     <Setter Property='FontSize' Value='13'/>
     <Setter Property='Cursor' Value='Hand'/>
@@ -209,8 +280,8 @@ namespace OpenPeriph
       <Setter.Value>
         <ControlTemplate TargetType='Button'>
           <Grid>
-            <Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='6'/>
-            <Border x:Name='ov' Background='Transparent' CornerRadius='6'/>
+            <Border x:Name='bg' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='16'/>
+            <Border x:Name='ov' Background='Transparent' CornerRadius='16'/>
             <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='False'/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -223,31 +294,64 @@ namespace OpenPeriph
     </Setter>
   </Style>
   <Style TargetType='Button' BasedOn='{StaticResource Btn}'/>
+
+  <!-- primary button: the pink -> cyan gradient pill with dark ink text; soft pink glow on hover only -->
   <Style x:Key='AccentBtn' TargetType='Button' BasedOn='{StaticResource Btn}'>
-    <Setter Property='Background' Value='{DynamicResource Accent}'/>
-    <Setter Property='Foreground' Value='{DynamicResource AccentText}'/>
-    <Setter Property='BorderBrush' Value='{DynamicResource Accent}'/>
+    <Setter Property='Background' Value='{DynamicResource AccentGradient}'/>
+    <Setter Property='Foreground' Value='{DynamicResource OnGradient}'/>
+    <Setter Property='BorderThickness' Value='0'/>
     <Setter Property='FontWeight' Value='SemiBold'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Grid>
+            <Border x:Name='bg' Background='{TemplateBinding Background}' CornerRadius='16'/>
+            <Border x:Name='ov' Background='Transparent' CornerRadius='16'/>
+            <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='False'/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='ov' Property='Background' Value='{DynamicResource GradHover}'/>
+              <Setter TargetName='bg' Property='Effect' Value='{DynamicResource GlowFx}'/>
+            </Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='Effect' Value='{DynamicResource GlowFx}'/></Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='ov' Property='Background' Value='{DynamicResource GradPress}'/></Trigger>
+            <Trigger Property='IsEnabled' Value='False'>
+              <Setter Property='Opacity' Value='0.4'/>
+              <Setter TargetName='bg' Property='Effect' Value='{x:Null}'/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
+  <!-- tertiary: text-only pill in the accent colour -->
   <Style x:Key='GhostBtn' TargetType='Button' BasedOn='{StaticResource Btn}'>
     <Setter Property='Background' Value='Transparent'/>
     <Setter Property='BorderBrush' Value='Transparent'/>
     <Setter Property='Foreground' Value='{DynamicResource Accent}'/>
-    <Setter Property='Padding' Value='10,6'/>
+    <Setter Property='Padding' Value='12,6'/>
     <Style.Triggers>
       <!-- a disabled icon must not keep the accent tint (it read as active) -->
       <Trigger Property='IsEnabled' Value='False'><Setter Property='Foreground' Value='{DynamicResource TextFaint}'/></Trigger>
     </Style.Triggers>
   </Style>
+  <!-- destructive action (delete, remove, reset everything) -->
+  <Style x:Key='DangerBtn' TargetType='Button' BasedOn='{StaticResource Btn}'>
+    <Setter Property='Background' Value='{DynamicResource BadSoft}'/>
+    <Setter Property='BorderBrush' Value='Transparent'/>
+    <Setter Property='Foreground' Value='{DynamicResource Bad}'/>
+    <Setter Property='FontWeight' Value='SemiBold'/>
+  </Style>
 
-  <!-- small overflow menus ('...'): card surface, theme text, no system chrome -->
+  <!-- small overflow menus ('...'): raised surface, theme text, no system chrome -->
   <Style TargetType='ContextMenu'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='SnapsToDevicePixels' Value='True'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='ContextMenu'>
-          <Border Background='{DynamicResource Card}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1' CornerRadius='8' Padding='4' MinWidth='180'>
+          <Border Background='{DynamicResource Raised}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1' CornerRadius='12' Padding='4' MinWidth='180'>
             <StackPanel IsItemsHost='True' KeyboardNavigation.DirectionalNavigation='Cycle'/>
           </Border>
         </ControlTemplate>
@@ -262,7 +366,7 @@ namespace OpenPeriph
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='MenuItem'>
-          <Border x:Name='bd' Background='Transparent' CornerRadius='6' Padding='10,7'>
+          <Border x:Name='bd' Background='Transparent' CornerRadius='8' Padding='10,8' MinHeight='32'>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width='24'/><ColumnDefinition/></Grid.ColumnDefinitions>
               <ContentPresenter ContentSource='Icon' VerticalAlignment='Center'/>
@@ -278,14 +382,15 @@ namespace OpenPeriph
     </Setter>
   </Style>
 
+  <!-- segmented choice: pill, the chosen one filled with the gradient -->
   <Style x:Key='Chip' TargetType='RadioButton'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Background' Value='{DynamicResource Control}'/>
     <Setter Property='BorderBrush' Value='{DynamicResource Stroke}'/>
-    <Setter Property='Padding' Value='12,4'/>
+    <Setter Property='Padding' Value='{DynamicResource ChipPad}'/>
     <Setter Property='MinHeight' Value='32'/>
-    <Setter Property='MinWidth' Value='40'/>
+    <Setter Property='MinWidth' Value='{DynamicResource ChipMinW}'/>
     <Setter Property='FontSize' Value='13'/>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRing}'/>
@@ -294,28 +399,33 @@ namespace OpenPeriph
       <Setter.Value>
         <ControlTemplate TargetType='RadioButton'>
           <Grid>
-            <Border x:Name='bg' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='6'/>
-            <Border x:Name='ov' Background='Transparent' CornerRadius='6'/>
+            <Border x:Name='bg' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='16'/>
+            <Border x:Name='ov' Background='Transparent' CornerRadius='16'/>
             <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='False'/>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='ov' Property='Background' Value='{DynamicResource Hover}'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='ov' Property='Background' Value='{DynamicResource Hover}'/>
+              <Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource StrokeStrong}'/>
+            </Trigger>
             <Trigger Property='IsChecked' Value='True'>
-              <Setter TargetName='bg' Property='Background' Value='{DynamicResource Accent}'/>
-              <Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource Accent}'/>
-              <Setter Property='Foreground' Value='{DynamicResource AccentText}'/>
+              <Setter TargetName='bg' Property='Background' Value='{DynamicResource AccentGradient}'/>
+              <Setter TargetName='bg' Property='BorderBrush' Value='Transparent'/>
+              <Setter TargetName='ov' Property='Background' Value='Transparent'/>
+              <Setter Property='Foreground' Value='{DynamicResource OnGradient}'/>
             </Trigger>
             <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property='IsChecked' Value='True'/><Condition Property='IsMouseOver' Value='True'/></MultiTrigger.Conditions>
+              <Setter TargetName='ov' Property='Background' Value='{DynamicResource GradHover}'/>
+            </MultiTrigger>
+            <MultiTrigger>
               <MultiTrigger.Conditions><Condition Property='IsEnabled' Value='False'/><Condition Property='IsChecked' Value='False'/></MultiTrigger.Conditions>
-              <Setter Property='Opacity' Value='0.6'/>
+              <Setter Property='Opacity' Value='0.55'/>
             </MultiTrigger>
             <MultiTrigger>
               <MultiTrigger.Conditions><Condition Property='IsEnabled' Value='False'/><Condition Property='IsChecked' Value='True'/></MultiTrigger.Conditions>
               <!-- selected but locked: keep the fill (the selection stays readable), just quieter -->
-              <Setter TargetName='bg' Property='Background' Value='{DynamicResource Accent}'/>
-              <Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource Accent}'/>
-              <Setter Property='Foreground' Value='{DynamicResource AccentText}'/>
-              <Setter Property='Opacity' Value='0.5'/>
+              <Setter Property='Opacity' Value='0.6'/>
             </MultiTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -325,19 +435,19 @@ namespace OpenPeriph
 
   <Style x:Key='Swatch' TargetType='RadioButton'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
-    <Setter Property='Width' Value='28'/>
-    <Setter Property='Height' Value='28'/>
+    <Setter Property='Width' Value='32'/>
+    <Setter Property='Height' Value='32'/>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRingRound}'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='RadioButton'>
           <Grid Background='Transparent'>
-            <Ellipse x:Name='ring' Stroke='{DynamicResource Text}' StrokeThickness='2' Opacity='0'/>
-            <Ellipse x:Name='dot' Margin='4.5' Fill='{TemplateBinding Background}' Stroke='{DynamicResource StrokeStrong}' StrokeThickness='1'/>
+            <Ellipse x:Name='ring' Stroke='{DynamicResource AccentGradientD}' StrokeThickness='2.5' Opacity='0'/>
+            <Ellipse x:Name='dot' Margin='5' Fill='{TemplateBinding Background}' Stroke='{DynamicResource StrokeStrong}' StrokeThickness='1'/>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='ring' Property='Opacity' Value='0.35'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='ring' Property='Opacity' Value='0.45'/></Trigger>
             <Trigger Property='IsChecked' Value='True'><Setter TargetName='ring' Property='Opacity' Value='1'/></Trigger>
             <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
           </ControlTemplate.Triggers>
@@ -346,10 +456,11 @@ namespace OpenPeriph
     </Setter>
   </Style>
 
+  <!-- nav rail entry: tinted pill + glowing gradient bar when selected -->
   <Style x:Key='Nav' TargetType='RadioButton'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
-    <Setter Property='Height' Value='36'/>
+    <Setter Property='Height' Value='38'/>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRingInset}'/>
     <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
@@ -357,15 +468,16 @@ namespace OpenPeriph
       <Setter.Value>
         <ControlTemplate TargetType='RadioButton'>
           <Grid>
-            <Border x:Name='bg' Background='Transparent' CornerRadius='6'/>
-            <Border x:Name='bar' Width='3' Height='16' CornerRadius='1.5' Background='{DynamicResource Accent}' HorizontalAlignment='Left' Opacity='0'/>
-            <ContentPresenter Margin='12,0,12,0' VerticalAlignment='Center' HorizontalAlignment='Stretch' RecognizesAccessKey='False'/>
+            <Border x:Name='bg' Background='Transparent' CornerRadius='10'/>
+            <Border x:Name='bar' Width='4' Height='20' CornerRadius='2' Background='{DynamicResource AccentGradientV}' HorizontalAlignment='Left' Opacity='0'/>
+            <ContentPresenter Margin='14,0,10,0' VerticalAlignment='Center' HorizontalAlignment='Stretch' RecognizesAccessKey='False'/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource Hover}'/></Trigger>
             <Trigger Property='IsChecked' Value='True'>
               <Setter TargetName='bg' Property='Background' Value='{DynamicResource NavSel}'/>
               <Setter TargetName='bar' Property='Opacity' Value='1'/>
+              <Setter TargetName='bar' Property='Effect' Value='{DynamicResource GlowSoftFx}'/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -373,6 +485,7 @@ namespace OpenPeriph
     </Setter>
   </Style>
 
+  <!-- on/off switch: 44x24 pill (32 tall hit area); on = gradient with a white knob -->
   <Style x:Key='Switch' TargetType='CheckBox'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Cursor' Value='Hand'/>
@@ -380,18 +493,84 @@ namespace OpenPeriph
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='CheckBox'>
-          <Grid Width='40' Height='20' Background='Transparent'>
-            <Border x:Name='pill' CornerRadius='10' Background='{DynamicResource Control}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1'/>
-            <Ellipse x:Name='knob' Width='12' Height='12' Margin='4,0' HorizontalAlignment='Left' Fill='{DynamicResource TextDim}'/>
+          <Grid Width='44' Height='32' Background='Transparent'>
+            <Border x:Name='pill' Height='24' CornerRadius='12' Background='{DynamicResource Control}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1.5'/>
+            <Ellipse x:Name='knob' Width='14' Height='14' Margin='5,0' HorizontalAlignment='Left' Fill='{DynamicResource TextDim}'/>
           </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='knob' Property='Width' Value='16'/><Setter TargetName='knob' Property='Height' Value='16'/><Setter TargetName='knob' Property='Margin' Value='4,0'/></Trigger>
             <Trigger Property='IsChecked' Value='True'>
-              <Setter TargetName='pill' Property='Background' Value='{DynamicResource Accent}'/>
-              <Setter TargetName='pill' Property='BorderBrush' Value='{DynamicResource Accent}'/>
+              <Setter TargetName='pill' Property='Background' Value='{DynamicResource AccentGradient}'/>
+              <Setter TargetName='pill' Property='BorderBrush' Value='Transparent'/>
               <Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/>
-              <Setter TargetName='knob' Property='Fill' Value='{DynamicResource AccentText}'/>
+              <Setter TargetName='knob' Property='Fill' Value='White'/>
+              <Setter TargetName='knob' Property='Width' Value='16'/><Setter TargetName='knob' Property='Height' Value='16'/><Setter TargetName='knob' Property='Margin' Value='4,0'/>
             </Trigger>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='knob' Property='Width' Value='14'/><Setter TargetName='knob' Property='Height' Value='14'/><Setter TargetName='knob' Property='Margin' Value='3,0'/></Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property='IsChecked' Value='True'/><Condition Property='IsMouseOver' Value='True'/></MultiTrigger.Conditions>
+              <Setter TargetName='pill' Property='Effect' Value='{DynamicResource GlowSoftFx}'/>
+            </MultiTrigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/><Setter TargetName='pill' Property='Effect' Value='{x:Null}'/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- plain check box (with a label as content) -->
+  <Style TargetType='CheckBox'>
+    <Setter Property='OverridesDefaultStyle' Value='True'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+    <Setter Property='FontSize' Value='13'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='MinHeight' Value='32'/>
+    <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRingBox}'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='CheckBox'>
+          <Grid Background='Transparent'>
+            <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Border x:Name='box' Width='20' Height='20' CornerRadius='6' Background='{DynamicResource Control}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1.5' VerticalAlignment='Center'>
+              <TextBlock x:Name='tick' Text='&#xE73E;' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='12' HorizontalAlignment='Center' VerticalAlignment='Center' Foreground='{DynamicResource OnGradient}' Visibility='Collapsed'/>
+            </Border>
+            <ContentPresenter Grid.Column='1' Margin='10,0,0,0' VerticalAlignment='Center' RecognizesAccessKey='False'/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger>
+            <Trigger Property='IsChecked' Value='True'>
+              <Setter TargetName='box' Property='Background' Value='{DynamicResource AccentGradientD}'/>
+              <Setter TargetName='box' Property='BorderBrush' Value='Transparent'/>
+              <Setter TargetName='tick' Property='Visibility' Value='Visible'/>
+            </Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- plain radio button (with a label as content); chips and nav entries have their own styles -->
+  <Style TargetType='RadioButton'>
+    <Setter Property='OverridesDefaultStyle' Value='True'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+    <Setter Property='FontSize' Value='13'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='MinHeight' Value='32'/>
+    <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRingBox}'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='RadioButton'>
+          <Grid Background='Transparent'>
+            <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Grid Width='20' Height='20' VerticalAlignment='Center'>
+              <Ellipse x:Name='ring' Fill='{DynamicResource Control}' Stroke='{DynamicResource StrokeStrong}' StrokeThickness='1.5'/>
+              <Ellipse x:Name='dot' Width='10' Height='10' Fill='{DynamicResource AccentGradientD}' Visibility='Collapsed'/>
+            </Grid>
+            <ContentPresenter Grid.Column='1' Margin='10,0,0,0' VerticalAlignment='Center' RecognizesAccessKey='False'/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='ring' Property='Stroke' Value='{DynamicResource Accent}'/></Trigger>
+            <Trigger Property='IsChecked' Value='True'><Setter TargetName='dot' Property='Visibility' Value='Visible'/><Setter TargetName='ring' Property='Stroke' Value='{DynamicResource Accent}'/></Trigger>
             <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -403,14 +582,14 @@ namespace OpenPeriph
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Focusable' Value='False'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RepeatButton'>
-      <Grid Background='Transparent'><Border x:Name='f' Height='4' CornerRadius='2' Background='{DynamicResource Accent}' VerticalAlignment='Center'/></Grid>
+      <Grid Background='Transparent'><Border x:Name='f' Height='6' CornerRadius='3' Background='{DynamicResource AccentGradient}' VerticalAlignment='Center' Margin='2,0,-4,0'/></Grid>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key='VSliderFill' TargetType='RepeatButton'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Focusable' Value='False'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RepeatButton'>
-      <Grid Background='Transparent'><Border Width='4' CornerRadius='2' Background='{DynamicResource Accent}' HorizontalAlignment='Center'/></Grid>
+      <Grid Background='Transparent'><Border Width='6' CornerRadius='3' Background='{DynamicResource AccentGradientV}' HorizontalAlignment='Center'/></Grid>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key='SliderBlank' TargetType='RepeatButton'>
@@ -418,16 +597,17 @@ namespace OpenPeriph
     <Setter Property='Focusable' Value='False'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RepeatButton'><Grid Background='Transparent'/></ControlTemplate></Setter.Value></Setter>
   </Style>
+  <!-- round thumb: gradient ring, white centre; a small glow while hovered or dragged -->
   <Style x:Key='SliderThumb' TargetType='Thumb'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Thumb'>
       <Grid Width='20' Height='20' Background='Transparent'>
-        <Ellipse Fill='{DynamicResource ThumbFill}' Stroke='{DynamicResource StrokeStrong}' StrokeThickness='1'/>
-        <Ellipse x:Name='in' Width='10' Height='10' Fill='{DynamicResource Accent}'/>
+        <Ellipse x:Name='ring' Fill='{DynamicResource AccentGradientD}'/>
+        <Ellipse x:Name='in' Width='8' Height='8' Fill='{DynamicResource ThumbFill}'/>
       </Grid>
       <ControlTemplate.Triggers>
-        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='in' Property='Width' Value='12'/><Setter TargetName='in' Property='Height' Value='12'/></Trigger>
-        <Trigger Property='IsDragging' Value='True'><Setter TargetName='in' Property='Width' Value='8'/><Setter TargetName='in' Property='Height' Value='8'/></Trigger>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='in' Property='Width' Value='10'/><Setter TargetName='in' Property='Height' Value='10'/><Setter TargetName='ring' Property='Effect' Value='{DynamicResource GlowSoftFx}'/></Trigger>
+        <Trigger Property='IsDragging' Value='True'><Setter TargetName='in' Property='Width' Value='6'/><Setter TargetName='in' Property='Height' Value='6'/><Setter TargetName='ring' Property='Effect' Value='{DynamicResource GlowSoftFx}'/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -441,8 +621,8 @@ namespace OpenPeriph
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='Slider'>
-          <Grid Background='Transparent' MinHeight='24'>
-            <Border Height='4' CornerRadius='2' Background='{DynamicResource Track}' VerticalAlignment='Center' Margin='2,0'/>
+          <Grid Background='Transparent' MinHeight='32'>
+            <Border Height='6' CornerRadius='3' Background='{DynamicResource Track}' VerticalAlignment='Center' Margin='2,0'/>
             <Track x:Name='PART_Track'>
               <Track.DecreaseRepeatButton><RepeatButton Style='{StaticResource SliderFill}' Command='Slider.DecreaseLarge'/></Track.DecreaseRepeatButton>
               <Track.IncreaseRepeatButton><RepeatButton Style='{StaticResource SliderBlank}' Command='Slider.IncreaseLarge'/></Track.IncreaseRepeatButton>
@@ -466,9 +646,9 @@ namespace OpenPeriph
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='Slider'>
-          <Grid Background='Transparent' MinWidth='24'>
-            <Border Width='4' CornerRadius='2' Background='{DynamicResource Track}' HorizontalAlignment='Center' Margin='0,2'/>
-            <Border Width='10' Height='2' CornerRadius='1' Background='{DynamicResource StrokeStrong}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          <Grid Background='Transparent' MinWidth='32'>
+            <Border Width='6' CornerRadius='3' Background='{DynamicResource Track}' HorizontalAlignment='Center' Margin='0,2'/>
+            <Border Width='12' Height='2' CornerRadius='1' Background='{DynamicResource StrokeStrong}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
             <Track x:Name='PART_Track' Orientation='Vertical'>
               <Track.DecreaseRepeatButton><RepeatButton Style='{StaticResource SliderBlank}' Command='Slider.DecreaseLarge'/></Track.DecreaseRepeatButton>
               <Track.IncreaseRepeatButton><RepeatButton Style='{StaticResource SliderBlank}' Command='Slider.IncreaseLarge'/></Track.IncreaseRepeatButton>
@@ -483,14 +663,15 @@ namespace OpenPeriph
     </Setter>
   </Style>
 
+  <!-- thin rounded scroll bar that widens under the mouse -->
   <Style x:Key='ScrollThumbStyle' TargetType='Thumb'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='Thumb'>
-        <Border x:Name='t' Width='4' CornerRadius='2' Background='{DynamicResource ScrollThumb}' HorizontalAlignment='Center'/>
+        <Border x:Name='t' Width='4' CornerRadius='3' Background='{DynamicResource ScrollThumb}' HorizontalAlignment='Center'/>
         <ControlTemplate.Triggers>
           <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='t' Property='Width' Value='6'/></Trigger>
-          <Trigger Property='IsDragging' Value='True'><Setter TargetName='t' Property='Width' Value='6'/></Trigger>
+          <Trigger Property='IsDragging' Value='True'><Setter TargetName='t' Property='Width' Value='6'/><Setter TargetName='t' Property='Background' Value='{DynamicResource AccentGradientV}'/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
@@ -521,19 +702,22 @@ namespace OpenPeriph
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Background' Value='{DynamicResource Control}'/>
-    <Setter Property='BorderBrush' Value='{DynamicResource Stroke}'/>
-    <Setter Property='CaretBrush' Value='{DynamicResource Text}'/>
+    <Setter Property='BorderBrush' Value='{DynamicResource StrokeStrong}'/>
+    <Setter Property='CaretBrush' Value='{DynamicResource Accent}'/>
     <Setter Property='SelectionBrush' Value='{DynamicResource Accent}'/>
-    <Setter Property='Padding' Value='8,5'/>
+    <Setter Property='Padding' Value='10,6'/>
+    <Setter Property='MinHeight' Value='32'/>
     <Setter Property='FontSize' Value='13'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='TextBox'>
-          <Border x:Name='b' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='6'>
-            <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='Center' Focusable='False' HorizontalScrollBarVisibility='Hidden' VerticalScrollBarVisibility='Hidden'/>
+          <Border x:Name='b' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='8'>
+            <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center' Focusable='False' HorizontalScrollBarVisibility='Hidden' VerticalScrollBarVisibility='Hidden'/>
           </Border>
           <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='{DynamicResource Neutral}'/></Trigger>
             <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -542,13 +726,13 @@ namespace OpenPeriph
 
   <Style TargetType='ProgressBar'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
-    <Setter Property='Height' Value='4'/>
+    <Setter Property='Height' Value='6'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='ProgressBar'>
           <Grid>
-            <Border x:Name='PART_Track' CornerRadius='2' Background='{DynamicResource Track}'/>
-            <Border x:Name='PART_Indicator' CornerRadius='2' Background='{DynamicResource Accent}' HorizontalAlignment='Left'/>
+            <Border x:Name='PART_Track' CornerRadius='3' Background='{DynamicResource Track}'/>
+            <Border x:Name='PART_Indicator' CornerRadius='3' Background='{DynamicResource AccentGradient}' HorizontalAlignment='Left'/>
           </Grid>
         </ControlTemplate>
       </Setter.Value>
@@ -558,14 +742,15 @@ namespace OpenPeriph
   <Style x:Key='ComboItem' TargetType='ComboBoxItem'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
-    <Setter Property='Padding' Value='12,8'/>
+    <Setter Property='Padding' Value='14,8'/>
+    <Setter Property='MinHeight' Value='32'/>
     <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='ComboBoxItem'>
           <Grid>
-            <Border x:Name='b' Background='Transparent' CornerRadius='4'/>
-            <Border x:Name='bar' Width='3' Height='14' CornerRadius='1.5' Background='{DynamicResource Accent}' HorizontalAlignment='Left' Opacity='0'/>
+            <Border x:Name='b' Background='Transparent' CornerRadius='8'/>
+            <Border x:Name='bar' Width='3' Height='16' CornerRadius='1.5' Background='{DynamicResource AccentGradientV}' HorizontalAlignment='Left' Margin='2,0,0,0' Opacity='0'/>
             <ContentPresenter Margin='{TemplateBinding Padding}' VerticalAlignment='Center' RecognizesAccessKey='False'/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -580,11 +765,11 @@ namespace OpenPeriph
   <Style TargetType='ComboBox'>
     <Setter Property='OverridesDefaultStyle' Value='True'/>
     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
-    <Setter Property='MinHeight' Value='32'/>
+    <Setter Property='MinHeight' Value='34'/>
     <Setter Property='FontSize' Value='13'/>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='MaxDropDownHeight' Value='360'/>
-    <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRing}'/>
+    <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRingBox}'/>
     <Setter Property='ItemContainerStyle' Value='{StaticResource ComboItem}'/>
     <Setter Property='SnapsToDevicePixels' Value='True'/>
     <Setter Property='Template'>
@@ -595,20 +780,20 @@ namespace OpenPeriph
               <ToggleButton.Template>
                 <ControlTemplate TargetType='ToggleButton'>
                   <Grid>
-                    <Border Background='{DynamicResource Control}' BorderBrush='{DynamicResource Stroke}' BorderThickness='1' CornerRadius='6'/>
-                    <Border x:Name='ov' Background='Transparent' CornerRadius='6'/>
-                    <TextBlock Text='&#xE70D;' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='10' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,0,12,0' Foreground='{DynamicResource TextDim}'/>
+                    <Border x:Name='bd' Background='{DynamicResource Control}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1' CornerRadius='10'/>
+                    <Border x:Name='ov' Background='Transparent' CornerRadius='10'/>
+                    <TextBlock x:Name='chev' Text='&#xE70D;' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='10' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,0,14,0' Foreground='{DynamicResource TextDim}'/>
                   </Grid>
                   <ControlTemplate.Triggers>
-                    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='ov' Property='Background' Value='{DynamicResource Hover}'/></Trigger>
-                    <Trigger Property='IsChecked' Value='True'><Setter TargetName='ov' Property='Background' Value='{DynamicResource Press}'/></Trigger>
+                    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='ov' Property='Background' Value='{DynamicResource Hover}'/><Setter TargetName='bd' Property='BorderBrush' Value='{DynamicResource Neutral}'/></Trigger>
+                    <Trigger Property='IsChecked' Value='True'><Setter TargetName='bd' Property='BorderBrush' Value='{DynamicResource Accent}'/><Setter TargetName='chev' Property='Foreground' Value='{DynamicResource Accent}'/></Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
               </ToggleButton.Template>
             </ToggleButton>
-            <ContentPresenter IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='12,0,32,0' VerticalAlignment='Center' HorizontalAlignment='Left' TextBlock.Foreground='{DynamicResource Text}'/>
+            <ContentPresenter IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='14,0,34,0' VerticalAlignment='Center' HorizontalAlignment='Left' TextBlock.Foreground='{DynamicResource Text}'/>
             <Popup x:Name='PART_Popup' IsOpen='{TemplateBinding IsDropDownOpen}' Placement='Bottom' AllowsTransparency='True' Focusable='False' PopupAnimation='None'>
-              <Border MinWidth='{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}' MaxHeight='{TemplateBinding MaxDropDownHeight}' Margin='0,4,8,8' Padding='4' CornerRadius='8' BorderThickness='1' Background='{DynamicResource Card}' BorderBrush='{DynamicResource StrokeStrong}'>
+              <Border MinWidth='{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}' MaxHeight='{TemplateBinding MaxDropDownHeight}' Margin='0,6,8,8' Padding='4' CornerRadius='12' BorderThickness='1' Background='{DynamicResource Raised}' BorderBrush='{DynamicResource StrokeStrong}'>
                 <ScrollViewer CanContentScroll='False'><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/></ScrollViewer>
               </Border>
             </Popup>
@@ -627,7 +812,7 @@ namespace OpenPeriph
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='ToolTip'>
-          <Border Background='{DynamicResource Card}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1' CornerRadius='6' Padding='10,6' MaxWidth='320'>
+          <Border Background='{DynamicResource Raised}' BorderBrush='{DynamicResource StrokeStrong}' BorderThickness='1' CornerRadius='8' Padding='10,6' MaxWidth='320'>
             <ContentPresenter TextBlock.FontSize='12'/>
           </Border>
         </ControlTemplate>
@@ -645,6 +830,17 @@ namespace OpenPeriph
         </Grid>
       </ControlTemplate>
     </Setter.Value></Setter>
+  </Style>
+
+  <!-- list row (Border): transparent, hover tint; K.ListRow builds one -->
+  <Style x:Key='ListRow' TargetType='Border'>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='CornerRadius' Value='10'/>
+    <Setter Property='Padding' Value='12,8'/>
+    <Setter Property='MinHeight' Value='40'/>
+    <Style.Triggers>
+      <Trigger Property='IsMouseOver' Value='True'><Setter Property='Background' Value='{DynamicResource Hover}'/></Trigger>
+    </Style.Triggers>
   </Style>
 
   <Style x:Key='WinStyle' TargetType='Window'>

@@ -1,12 +1,14 @@
-# OpenPeriph
+# Perifericious
 
 A tiny, open replacement for vendor peripheral apps (iCUE, G HUB, Lenovo Vantage) on Windows. One small window for your headset, keyboard and mouse, plus a mixer and a system equalizer.
 
 - **Small and fast.** One ~820 KB exe, first frame in about a quarter of a second, under 80 MB of memory while open (trimmed when idle).
-- **Nothing in the background.** No service, no tray icon, no start-up entry, no account, no telemetry. Close the window and OpenPeriph is gone.
+- **Nothing in the background.** No service, no tray icon, no start-up entry, no account, no telemetry. Close the window and Perifericious is gone.
 - **Plug-in shaped.** Device drivers, device models and pages are plug-ins. Most new devices are one small JSON file.
 
-Current version: **0.2.0** ([changelog](CHANGELOG.md)). Free software under the [GNU GPL v3](LICENSE).
+Current version: **0.3.0** (unreleased, [changelog](CHANGELOG.md)). Free software under the [GNU GPL v3](LICENSE). Source: [github.com/DeclanDunneIRL/Perifericious-](https://github.com/DeclanDunneIRL/Perifericious-).
+
+**Formerly OpenPeriph.** Up to 0.2.0 this app was called OpenPeriph. Installing Perifericious replaces an OpenPeriph install and keeps your settings, presets, device files and equalizer settings (see [Install](#install)).
 
 | | |
 |---|---|
@@ -27,7 +29,7 @@ The pages are in three groups:
   - Headsets that are also Windows audio devices get an **On this PC** card: Hear mic through Windows ("Listen to this device"), mic level and boost, and a link to the equalizer.
 - **Audio**
   - **Mixer**: pick the output and make it the default; master volume and mute; per-app volume and mute with live level meters.
-  - **Equalizer** for any output, through [Equalizer APO](https://sourceforge.net/projects/equalizerapo/): a 10-band curve you can drag or type, optional parametric filters, built-in, iCUE and your own presets (save, rename, delete, import, export), Boost with a clipping indicator, and A/B compare. If Equalizer APO is missing, the page walks you through the 4 setup steps. OpenPeriph never downloads or installs it for you.
+  - **Equalizer** for any output, through [Equalizer APO](https://sourceforge.net/projects/equalizerapo/): a 10-band curve you can drag or type, optional parametric filters, built-in, iCUE and your own presets (save, rename, delete, import, export), Boost with a clipping indicator, and A/B compare. If Equalizer APO is missing, the page walks you through the 4 setup steps. Perifericious never downloads or installs it for you.
 - **System**
   - **Updates**: checks Corsair headset/receiver firmware and Lenovo BIOS/driver feeds. It only checks (and can download and sha512-verify a Corsair package); it never installs or flashes anything.
   - **Supported devices**, and **About**.
@@ -38,7 +40,7 @@ Light and dark themes follow Windows and its accent colour. Every control is rea
 
 138 models from 9 drivers. **Verified** means tested on real hardware with a record / write / read back / restore check. **Untested** means built from the cited open-source protocol notes and checked with dry-run frame tests only. Tell us if something is off.
 
-| Family | Models | Verified on hardware | What OpenPeriph controls |
+| Family | Models | Verified on hardware | What Perifericious controls |
 |---|---|---|---|
 | Corsair Bragi headsets (VOID v2, VOID MAX v2, HS80 MAX / RGB, Virtuoso) | 8 | VOID WIRELESS v2 | battery, charging, firmware, sidetone, auto-off, mic boom, lighting zones; On this PC card where the model pack names its Windows output |
 | SteelSeries Arctis headsets | 28 | - | battery, sidetone, auto-off, chat mix, lights on/off (varies by model) |
@@ -58,14 +60,16 @@ Quit the vendor app (iCUE, G HUB, Lenovo Vantage) before changing settings, or b
 
 Download from the release page:
 
-- **OpenPeriph-0.2.0-Setup.exe** installs for the current user only, into `%LOCALAPPDATA%\Programs\OpenPeriph`. No admin rights, no drivers, no services. It adds a Start menu shortcut (desktop shortcut optional) and an entry in Settings > Apps > Installed apps. Silent install: `OpenPeriph-0.2.0-Setup.exe /S` (add `/desktop` for a desktop shortcut).
-- **OpenPeriph-0.2.0-portable.exe** is the app itself. Put it anywhere and run it.
+- **Perifericious-Setup.exe** installs for the current user only, into `%LOCALAPPDATA%\Programs\Perifericious`. No admin rights, no drivers, no services. It adds a Start menu shortcut (desktop shortcut optional) and an entry in Settings > Apps > Installed apps. Silent install: `Perifericious-Setup.exe /S` (add `/desktop` for a desktop shortcut).
+- **Perifericious.exe** (portable) is the app itself. Put it anywhere and run it.
+
+**Coming from OpenPeriph 0.1 / 0.2?** Just run the setup. It removes the OpenPeriph program, its shortcuts and its Apps entry, and keeps a desktop shortcut if you had one. On its first start Perifericious copies `%APPDATA%\OpenPeriph` to `%APPDATA%\Perifericious` (the old folder is left alone), and the next equalizer change moves the Equalizer APO files from `openperiph.txt` to `perifericious.txt`.
 
 Check the download against `SHA256SUMS.txt` (`Get-FileHash <file> -Algorithm SHA256` in PowerShell).
 
 The exes are not code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info > Run anyway** if the checksum matches.
 
-**Uninstall:** Settings > Apps > Installed apps > OpenPeriph > Uninstall. You can choose to keep or remove your settings (`%APPDATA%\OpenPeriph`). The portable exe is removed by deleting it.
+**Uninstall:** Settings > Apps > Installed apps > Perifericious > Uninstall. You can choose to keep or remove your settings (`%APPDATA%\Perifericious`, and the old `%APPDATA%\OpenPeriph` if it is still there). The portable exe is removed by deleting it.
 
 Requirements: Windows 10 or 11 with .NET Framework 4.x (built in). The Equalizer page needs [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), which you install yourself.
 
@@ -75,11 +79,11 @@ No SDK and no NuGet: the build uses the C# compiler that ships with Windows (.NE
 
 ```powershell
 cd app
-.\build.ps1                      # bin\OpenPeriph.exe (WPF, C# 5, no dependencies)
-.\build.ps1 -Installer           # also bin\OpenPeriph-Setup.exe (the app embedded)
+.\build.ps1                      # bin\Perifericious.exe (WPF, C# 5, no dependencies)
+.\build.ps1 -Installer           # also bin\Perifericious-Setup.exe (the app embedded)
 .\build.ps1 -Test catalog        # console test harness bin\test-catalog.exe from tests\catalog.cs
-bin\OpenPeriph.exe --demo headset:"Arctis Nova 7" --demo mouse:G502   # try pages without the hardware
-bin\OpenPeriph.exe --page equalizer --eq-demo                          # the equalizer as if Equalizer APO were set up (writes nothing)
+bin\Perifericious.exe --demo headset:"Arctis Nova 7" --demo mouse:G502   # try pages without the hardware
+bin\Perifericious.exe --page equalizer --eq-demo                          # the equalizer as if Equalizer APO were set up (writes nothing)
 ```
 
 Every command-line switch is in [app/docs/App.md](app/docs/App.md). The original single-device command-line tools for the VOID WIRELESS v2 (`voidctl.ps1`, `updates.ps1`) are still at the root:
@@ -95,7 +99,7 @@ Every command-line switch is in [app/docs/App.md](app/docs/App.md). The original
 
 ## Adding a device
 
-Most new devices are another model of a family OpenPeriph already speaks. Write a small JSON **model pack** with the USB IDs, the model name, its capabilities and the source of the protocol facts, put it in `devices\<driver-id>\` and rebuild. To try it without a rebuild, drop it into a `devices` folder next to `OpenPeriph.exe` or into `%APPDATA%\OpenPeriph\devices`. Models from local files always show as *Untested*, and files that cannot be used are listed with the reason under Supported devices.
+Most new devices are another model of a family Perifericious already speaks. Write a small JSON **model pack** with the USB IDs, the model name, its capabilities and the source of the protocol facts, put it in `devices\<driver-id>\` and rebuild. To try it without a rebuild, drop it into a `devices` folder next to `Perifericious.exe` or into `%APPDATA%\Perifericious\devices`. Models from local files always show as *Untested*, and files that cannot be used are listed with the reason under Supported devices.
 
 A new protocol family needs one driver file (`app\templates\driver-template.cs.txt`). No UI code changes: pages are built from the capabilities a device reports, and a new non-device page is one `UiFeature` class.
 
@@ -109,11 +113,11 @@ The format, the required dry-run tests and how a model becomes Verified are in *
 - Anything that cannot be undone (for example some keyboard profiles) asks first, in the window.
 - Windows audio changes only happen when you ask. Hear mic through Windows never routes the mic to laptop speakers.
 - The network is used only by the Updates page, when you open it, to read the vendors' public update feeds.
-- Hear mic through Windows and Equalizer APO are Windows features: they keep working after OpenPeriph closes, and the app says so where you turn them on.
+- Hear mic through Windows and Equalizer APO are Windows features: they keep working after Perifericious closes, and the app says so where you turn them on.
 
 ## Credits
 
-OpenPeriph is an independent project, not affiliated with any vendor. Protocol facts come from these open-source projects, cited per model in SUPPORTED.md.
+Perifericious is an independent project, not affiliated with any vendor. Protocol facts come from these open-source projects, cited per model in SUPPORTED.md.
 
 | Project | Used for | License |
 |---|---|---|
@@ -132,4 +136,4 @@ Product names are trademarks of their owners and are used only to say which devi
 
 ## License
 
-OpenPeriph is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
+Perifericious is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0**. See [LICENSE](LICENSE).

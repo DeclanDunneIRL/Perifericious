@@ -1,4 +1,4 @@
-// Json.cs - the one tiny JSON reader of OpenPeriph (C# 5, no references beyond the BCL). Factored out of Updates.cs.
+// Json.cs - the one tiny JSON reader of Perifericious (C# 5, no references beyond the BCL). Factored out of Updates.cs.
 // Parse() returns Dictionary<string, object> for objects, List<object> for arrays, string, double, bool or null.
 // Malformed input always throws FormatException (with the character offset), never IndexOutOfRangeException.
 using System;
@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public static class Json
     {

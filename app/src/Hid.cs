@@ -1,4 +1,4 @@
-// Hid.cs - shared Windows HID transport for OpenPeriph (C# 5, .NET Framework 4.x, no dependencies).
+// Hid.cs - shared Windows HID transport for Perifericious (C# 5, .NET Framework 4.x, no dependencies).
 // Every device module builds on this. Do not add device-specific logic here.
 using System;
 using System.Collections.Generic;
@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class HidInfo
     {

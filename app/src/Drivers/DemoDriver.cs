@@ -1,5 +1,5 @@
 // Drivers\DemoDriver.cs - fake in-memory devices for UI work and screenshots without the hardware (C# 5).
-// Enabled ONLY by the command line: OpenPeriph.exe --demo <kind>:<model-name-substring> (repeatable), e.g.
+// Enabled ONLY by the command line: Perifericious.exe --demo <kind>:<model-name-substring> (repeatable), e.g.
 //   --demo headset:"HS80 MAX"  --demo mouse:"G502 X PLUS"  --demo keyboard:"4-zone"  --demo other:bluetooth
 // Each spec picks the first catalog model (any driver, packs included) of that kind whose vendor+name contains the text, and
 // asks that model's driver (IDemoSource.CreateDemo) for an in-memory device with the same capabilities. A driver without
@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class DemoDriver : IDeviceDriver
     {

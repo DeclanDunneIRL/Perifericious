@@ -1,6 +1,18 @@
 # Changelog
 
-All notable changes to OpenPeriph. Versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to Perifericious (called OpenPeriph up to 0.2.0). Versions follow [Semantic Versioning](https://semver.org/).
+
+## 0.3.0 (unreleased)
+
+### Changed
+- **New name: Perifericious** (was OpenPeriph). The app is `Perifericious.exe`, the installer `Perifericious-Setup.exe`, and it installs to `%LOCALAPPDATA%\Programs\Perifericious`.
+- **New Neon look**: a fresh visual style with a hot pink accent (#FF3CAC), also in the installer.
+
+### Upgrading from OpenPeriph
+- The setup replaces an OpenPeriph 0.1 / 0.2 install: it removes the old program files, shortcuts and Apps & features entry, and keeps a desktop shortcut if you had one.
+- Your settings, EQ presets and device files are copied from `%APPDATA%\OpenPeriph` to `%APPDATA%\Perifericious` on the first start. The old folder is left as it was (device files are read from the new folder only, so deleting one there sticks).
+- Equalizer APO settings written by OpenPeriph keep working and are moved from `openperiph.txt` to `perifericious.txt` on your next EQ change, keeping the Include line where it was. Turning the EQ off for good still puts `config.txt` back exactly as it was.
+- Presets saved by OpenPeriph still load. Uninstalling with "remove my settings" removes both settings folders.
 
 ## 0.2.0 - 2026-12-03
 

@@ -8,7 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class BluetoothDriver : IDeviceDriver, IListsOnBluetoothPage, IDemoSource
     {

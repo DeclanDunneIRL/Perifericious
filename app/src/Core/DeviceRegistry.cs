@@ -18,7 +18,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     public sealed class DeviceEventArgs : EventArgs
     {
@@ -49,7 +49,7 @@ namespace OpenPeriph
 
         public SerialWorker(string name)
         {
-            thread = new Thread(Loop) { IsBackground = true, Name = "OpenPeriph " + name };
+            thread = new Thread(Loop) { IsBackground = true, Name = "Perifericious " + name };
             thread.Start();
         }
 
@@ -233,7 +233,7 @@ namespace OpenPeriph
                             e = new Entry { Cand = c, Worker = new SerialWorker(c.Driver.Id) };
                             e.Status = new CandidateStatus { DriverId = c.Driver.Id, Key = c.Key, Label = c.Label ?? c.Key, Model = c.Model, State = "Opening..." };
                             entries[id] = e;
-                            if (local) { e.Status.NeedsConsent = true; e.Status.State = "Found - its model comes from a local device file, so OpenPeriph waits for your OK before talking to it"; }
+                            if (local) { e.Status.NeedsConsent = true; e.Status.State = "Found - its model comes from a local device file, so Perifericious waits for your OK before talking to it"; }
                             else toOpen.Add(e);
                         }
                         else
@@ -489,7 +489,7 @@ namespace OpenPeriph
         public DeviceChangeWatcher(Action onChange)
         {
             this.onChange = onChange;
-            thread = new Thread(Loop) { IsBackground = true, Name = "OpenPeriph device-change watcher" };
+            thread = new Thread(Loop) { IsBackground = true, Name = "Perifericious device-change watcher" };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
             ready.WaitOne(3000);

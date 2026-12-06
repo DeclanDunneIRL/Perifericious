@@ -12,7 +12,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>Device-side lighting effects (LENOVO_SPECTRUM_EFFECT_TYPE values).</summary>
     public enum KeyboardEffectType : byte

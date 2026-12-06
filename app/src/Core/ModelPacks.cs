@@ -1,7 +1,9 @@
 // Core\ModelPacks.cs - device models as data (C# 5). A model pack is a JSON file naming its driver family and that family's
 // parameters. Sources, in load order:
 //   1. built-in:  <project>\devices\<family>\*.json, embedded into the exe by build.ps1 (resource name "devices/<family>/<file>")
-//   2. local:     a 'devices' folder next to the exe, then %APPDATA%\OpenPeriph\devices (any depth, *.json)
+//   2. local:     a 'devices' folder next to the exe, then %APPDATA%\Perifericious\devices, then the 0.1/0.2 folder
+//                 %APPDATA%\OpenPeriph\devices, only until AppPaths.MigrateSettings has copied it (any depth, *.json; an old
+//                 file that also exists under the new folder is skipped, so a model never shows twice)
 // Local packs are ALWAYS Untested ("from local device file"): verified_on_hardware is ignored for them.
 // A file is either one model object, or an object with a "models" array whose entries inherit every other top-level key.
 // A bad file or model is skipped and recorded in Problems ("1 device file ignored: <reason>") - never an exception.
@@ -13,7 +15,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     /// <summary>A model pack entry is invalid (message = the user-facing reason).</summary>
     public sealed class PackException : Exception { public PackException(string m) : base(m) { } }
@@ -171,7 +173,8 @@ namespace OpenPeriph
             {
                 var l = new List<string>();
                 try { l.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "devices")); } catch { }
-                try { l.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenPeriph", "devices")); } catch { }
+                try { l.Add(AppPaths.DevicesDir); } catch { }
+                try { if (AppPaths.ReadsOldDevices()) l.Add(AppPaths.OldDevicesDir); } catch { }   // 0.2 folder: only until it was copied
                 l.AddRange(ExtraFolders);
                 return l.ToArray();
             }
@@ -291,10 +294,13 @@ namespace OpenPeriph
                 try { files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json", SearchOption.AllDirectories) : new string[0]; }
                 catch (Exception ex) { problems.Add(new PackProblem { File = dir, Reason = "cannot list: " + ex.Message }); continue; }
                 Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                string shadow = null;   // the 0.2 folder: skip files the new folder also has (copied there at start-up)
+                try { if (string.Equals(Path.GetFullPath(dir), Path.GetFullPath(AppPaths.OldDevicesDir), StringComparison.OrdinalIgnoreCase)) shadow = AppPaths.DevicesDir; } catch { }
                 foreach (var f in files)
                 {
                     try
                     {
+                        if (shadow != null && File.Exists(Path.Combine(shadow, f.Substring(dir.TrimEnd('\\').Length + 1)))) continue;
                         var len = new FileInfo(f).Length;
                         if (len > MaxFileBytes) { problems.Add(new PackProblem { File = f, Reason = "file is larger than 1 MB" }); continue; }
                         AddFile(list, f, false, File.ReadAllText(f, Encoding.UTF8));

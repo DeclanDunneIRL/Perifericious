@@ -13,7 +13,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 
-namespace OpenPeriph
+namespace Perifericious
 {
     static class MixerTest
     {
