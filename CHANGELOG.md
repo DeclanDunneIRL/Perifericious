@@ -8,6 +8,11 @@ All notable changes to Perifericious (called OpenPeriph up to 0.2.0). Versions f
 - **New name: Perifericious** (was OpenPeriph). The app is `Perifericious.exe`, the installer `Perifericious-Setup.exe`, and it installs to `%LOCALAPPDATA%\Programs\Perifericious`.
 - **New Neon look**: a fresh visual style with a hot pink accent (#FF3CAC), also in the installer.
 
+### Added
+- **Sidetone hints** on headset pages. At 100 % sidetone: "That's the headset's maximum. Want it louder?" with a link that shows **Hear mic through Windows** on the same page (it never turns it on). The VOID WIRELESS v2 firmware really stops there: it refuses anything above 1000 (= 100 %). With the mic boom up: "Mic is muted (boom up), so you won't hear yourself."
+- **Vendor app notice** on device pages: when iCUE, G HUB, SteelSeries GG, NGENUITY, Lenovo Vantage / Legion Zone or ROCCAT Swarm is running for that device's brand, a calm bar says it can change your settings back. Close it to hide it for the session. Perifericious only checks the app's name; it never closes it.
+- Testing switches: `--demo-sidetone <0-100>`, `--demo-mic-muted`, `--fake-vendor-app <name>`.
+
 ### Upgrading from OpenPeriph
 - The setup replaces an OpenPeriph 0.1 / 0.2 install: it removes the old program files, shortcuts and Apps & features entry, and keeps a desktop shortcut if you had one.
 - Your settings, EQ presets and device files are copied from `%APPDATA%\OpenPeriph` to `%APPDATA%\Perifericious` on the first start. The old folder is left as it was (device files are read from the new folder only, so deleting one there sticks).

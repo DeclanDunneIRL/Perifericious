@@ -2,6 +2,11 @@
 //   Perifericious.exe [--page headset|keyboard|mouse|bluetooth|mixer|equalizer|updates|supported|about|<device name>]
 //                  [--theme light|dark] [--screenshot <file.png>] [--scale 1.25|1.5] [--size WxH] [--scroll end|<dips>] [--timing <file>]
 //                  [--offline] [--eq-demo] [--demo <kind>:<model name text>]...   (fake devices; read by DemoDriver itself)
+//                  [--demo-sidetone <0-100>] [--demo-mic-muted]   (demo headsets start at this sidetone level / with the mic muted
+//                                                                  = boom up; read by DemoHeadset itself)
+//                  [--fake-vendor-app <process or app name>]...  (testing: that vendor app counts as running, e.g. iCUE or
+//                                                                  lghub, so the "iCUE is running" notice shows without it;
+//                                                                  see VendorApps.cs)
 using System;
 using System.Threading;
 using System.Windows;
@@ -73,6 +78,8 @@ namespace Perifericious
                 else if (a == "--offline") AppOptions.Offline = true;                          // testing: no real devices (demo only)
                 else if (a == "--demo" && next != null) i++;                                    // DemoDriver reads these itself
                 else if (a == "--eq-demo") AppOptions.EqDemo = true;                           // testing: equalizer as if Equalizer APO were set up (writes nothing)
+                else if (a == "--demo-sidetone" && next != null) i++;                           // DemoHeadset reads it itself
+                else if (a == "--fake-vendor-app" && next != null) { VendorApps.Fake.Add(next.Trim()); i++; }   // testing: vendor app notice
             }
 
             // Software rendering: the UI is flat fills + short fades, so the GPU adds nothing, while WPF's hardware path

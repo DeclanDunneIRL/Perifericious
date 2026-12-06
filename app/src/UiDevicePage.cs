@@ -31,6 +31,11 @@ namespace Perifericious
         string battery, extraSub;
         bool refreshing;
         DateTime lastRefresh = DateTime.MinValue;
+        // "iCUE is running" notice at the top of the page (VendorApps); dismissed apps stay hidden for this session
+        Border vendorBar;
+        TextBlock vendorText, stateVendor;   // stateVendor: the same notice in the "not answering" view (the app may hold the device)
+        string vendorApp;
+        static readonly HashSet<string> dismissedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>True while values read from the device are pushed into controls (their change handlers must not write).</summary>
         public bool Rendering;
@@ -63,6 +68,9 @@ namespace Perifericious
             // long model names ("Legion Pro 5 2024 4-zone keyboard") wrap to a second line in a narrow window, never "..."
             TitleText.TextWrapping = TextWrapping.Wrap; TitleText.TextTrimming = TextTrimming.None;
             var sp = StateBlock(glyph, "Accent", out stateGlyph, out stateTitle, out stateMsg);
+            stateVendor = K.T("", K.FsBody, "Text"); stateVendor.TextAlignment = TextAlignment.Center; stateVendor.HorizontalAlignment = HorizontalAlignment.Center;
+            stateVendor.Margin = new Thickness(0, K.S3, 0, 0); stateVendor.Visibility = Visibility.Collapsed;
+            sp.Children.Add(stateVendor);
             retry = K.IconBtn(G.Refresh, "Retry", null, (o, e) => Retry());
             retry.HorizontalAlignment = HorizontalAlignment.Center; retry.Margin = new Thickness(0, K.S4, 0, 0);
             sp.Children.Add(retry);
@@ -86,6 +94,7 @@ namespace Perifericious
             p.Name = K.ShortName(d.Model, d.Kind.ToString());
             p.NavTitle = p.Name; p.TitleText.Text = p.Name; p.TitleText.ToolTip = p.Name;
             p.hero = new DeviceHero(d);
+            if (d.Model != null && VendorApps.Knows(d.Model.Vendor)) p.Body.Children.Add(p.VendorNotice());
             p.Body.Children.Add(p.hero.Root);
             p.cards.AddRange(UiCards.For(p, d));
             foreach (var c in p.cards) p.Body.Children.Add(c.Root);
@@ -108,6 +117,54 @@ namespace Perifericious
             p.SetTags();
             p.UpdateCandidate(c);
             return p;
+        }
+
+        /// <summary>Calm warning bar above the hero card (hidden until VendorApps finds the vendor's app running).</summary>
+        Border VendorNotice()
+        {
+            var g = K.Glyph(G.Warning, 14, "Warn"); g.VerticalAlignment = VerticalAlignment.Top; g.Margin = new Thickness(0, 2, 0, 0);
+            g.ToolTip = "Perifericious only checks whether it is running. It never closes it for you.";
+            vendorText = K.T("", K.FsBody, "Text"); vendorText.VerticalAlignment = VerticalAlignment.Center; vendorText.Margin = new Thickness(K.S3, 0, K.S3, 0);
+            var close = K.GlyphBtn(G.Close, "Hide until Perifericious restarts", (o, e) =>
+            {
+                if (vendorApp != null) dismissedApps.Add(vendorApp);
+                vendorBar.Visibility = Visibility.Collapsed;
+            });
+            close.VerticalAlignment = VerticalAlignment.Center;
+            close.SetResourceReference(Control.ForegroundProperty, "TextDim");
+            var mg = new Grid();
+            mg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            mg.ColumnDefinitions.Add(new ColumnDefinition());
+            mg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var gl = new Grid { VerticalAlignment = VerticalAlignment.Center }; gl.Children.Add(g);
+            mg.Children.Add(gl);
+            Grid.SetColumn(vendorText, 1); mg.Children.Add(vendorText);
+            Grid.SetColumn(close, 2); mg.Children.Add(close);
+            vendorBar = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(K.S4, K.S1, K.S1, K.S1), Margin = new Thickness(0, 0, 0, K.S3), Child = mg, Visibility = Visibility.Collapsed };
+            vendorBar.SetResourceReference(Border.BackgroundProperty, "WarnSoft");
+            return vendorBar;
+        }
+
+        /// <summary>UI thread: asks VendorApps (cached, scans off the UI thread) and shows or hides the notice: the bar above
+        /// the hero card when the page shows a read, a line in the "not answering" view when the device does not answer
+        /// (the app may be holding it). Demo devices (and candidates with --offline) never look at real processes.</summary>
+        void CheckVendorApp()
+        {
+            var m = Model;
+            if (m == null || !VendorApps.Knows(m.Vendor)) return;
+            bool demo = Device != null ? Device.IsDemo : AppOptions.Offline;
+            VendorApps.Check(m.Vendor, demo, (app, how) =>
+            {
+                vendorApp = app;
+                bool show = app != null && !dismissedApps.Contains(app);
+                if (vendorBar != null)
+                {
+                    if (show) vendorText.Text = app + " is running. It can change these settings back. " + how + " for the best results.";
+                    vendorBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                }
+                if (show) stateVendor.Text = app + " is running and may be using this " + K.KindWord(Kind) + ". " + how + ", then press Retry.";
+                stateVendor.Visibility = show && state == DevState.Asleep ? Visibility.Visible : Visibility.Collapsed;
+            });
         }
 
         static string StripIds(string label)
@@ -184,6 +241,7 @@ namespace Perifericious
                 SetState(DevState.Probing, "Connecting to " + Name + "...\nAsking the device for its settings.");
             else
                 SetState(DevState.Asleep, AsleepTitle() + "\n" + Explain(st));
+            if (!c.NeedsConsent) CheckVendorApp();
             allow.Visibility = c.NeedsConsent ? Visibility.Visible : Visibility.Collapsed;
             allow.IsEnabled = true;
             if (c.NeedsConsent) retry.Visibility = Visibility.Collapsed;
@@ -226,11 +284,12 @@ namespace Perifericious
                 if (t.IsFaulted)
                 {
                     SetState(DevState.Asleep, AsleepTitle() + "\n" + Explain(K.Friendly(t.Exception)));
+                    CheckVendorApp();   // the vendor app holding the device is a likely reason
                     RaiseStatus();
                     return;
                 }
                 var s = t.Result;
-                if (s.Asleep != null) { SetState(DevState.Asleep, AsleepTitle() + "\n" + Explain(s.Asleep)); RaiseStatus(); return; }
+                if (s.Asleep != null) { SetState(DevState.Asleep, AsleepTitle() + "\n" + Explain(s.Asleep)); CheckVendorApp(); RaiseStatus(); return; }
                 SetState(DevState.Connected, null);
                 Rendering = true;
                 try { Render(s, cs); }
@@ -308,12 +367,14 @@ namespace Perifericious
                 catch (Exception ex) { errors.Add(cs[i].Title + ": " + ex.Message); }
             }
             if (errors.Count > 0) ShowError(errors[0]);
+            CheckVendorApp();
         }
 
         void SetState(DevState s, string message)
         {
             state = s;
             bool ok = s == DevState.Connected;
+            if (s != DevState.Asleep) stateVendor.Visibility = Visibility.Collapsed;
             Scroll.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
             stateView.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
             HeaderRight.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;

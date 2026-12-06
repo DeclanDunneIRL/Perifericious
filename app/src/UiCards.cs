@@ -94,10 +94,16 @@ namespace Perifericious
         {
             var l = new List<UiCard>();
             var side = d.Cap<ISidetone>(); var ao = d.Cap<IAutoOff>(); var mix = d.Cap<IChatMix>();
-            if (side != null || ao != null || mix != null) l.Add(new AudioCard(p, d, side, ao, mix));
+            AudioCard ac = null;
+            if (side != null || ao != null || mix != null) { ac = new AudioCard(p, d, side, ao, mix); l.Add(ac); }
             // host side (any headset that is also a Windows audio device): mic through Windows, mic level, Equalizer link.
             // Paired to the Windows endpoints by name (MicMonitor); IHostEq's pack name is only the first matching hint.
-            if (d.Kind == DeviceKind.Headset) l.Add(new PcAudioCard(p, d));
+            if (d.Kind == DeviceKind.Headset)
+            {
+                var pc = new PcAudioCard(p, d);
+                l.Add(pc);
+                if (ac != null) ac.Link(pc);   // "Want it louder?" under the sidetone slider points at Hear mic through Windows
+            }
             var br = d.Cap<IBrightness>();
             if (br != null) l.Add(new BacklightCard(p, d, br));
             var pk = d.Cap<IPerKeyEffects>();
@@ -140,8 +146,14 @@ namespace Perifericious
         readonly List<RadioButton> aoChips = new List<RadioButton>();
         TextBlock aoStatus, mixText;
         int? sideSet, aoSet;   // what Perifericious set this session (shown when the device cannot report it)
+        // under the sidetone control: "mic is muted" (boom up) and "that's the maximum, want it louder?" (see UpdateHints)
+        FrameworkElement micNote, louder;
+        TextBlock louderText;
+        Button louderLink;
+        PcAudioCard pc;
+        bool micMuted;
 
-        sealed class S { public Reading<int> Side, AutoOff, Mix; }
+        sealed class S { public Reading<int> Side, AutoOff, Mix; public Reading<bool> Mic; }
 
         public AudioCard(UiDevicePage p, IDevice d, ISidetone side, IAutoOff ao, IChatMix mix) : base(p, d, "Audio")
         {
@@ -161,11 +173,12 @@ namespace Perifericious
                         var c = K.Chip(names[i], "side" + GetHashCode(), vals[i]);
                         c.MinWidth = 52;
                         int pct = vals[i];
-                        c.Checked += (o, e) => { if (!Rendering) SetSidetone(pct); };
+                        c.Checked += (o, e) => { if (!Rendering) SetSidetone(pct); UpdateHints(); };
+                        c.Unchecked += (o, e) => UpdateHints();
                         sideChips.Add(c); w.Children.Add(c);
                     }
                     sideStatus = K.Status("");
-                    var col = new StackPanel(); col.Children.Add(w); col.Children.Add(sideStatus);
+                    var col = new StackPanel(); col.Children.Add(w); col.Children.Add(sideStatus); col.Children.Add(Hints());
                     Panel.Children.Add(K.Row("Sidetone", "Hear your voice", col));
                 }
                 else
@@ -173,10 +186,11 @@ namespace Perifericious
                     slider = new Slider { Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10, VerticalAlignment = VerticalAlignment.Center };
                     if (side.SidetoneSteps < 101) { slider.TickFrequency = 100.0 / (side.SidetoneSteps - 1); slider.IsSnapToTickEnabled = true; slider.SmallChange = slider.TickFrequency; }
                     sideVal = K.ValueText(K.ValueCol);
-                    slider.ValueChanged += (o, e) => { int v = (int)Math.Round(slider.Value); sideVal.Text = v == 0 ? "Off" : v + "%"; sideVal.ToolTip = null; slider.Opacity = 1; K.SetStatus(sideStatus, null, null); };
-                    commit = new SliderCommit(slider, v => SetSidetone((int)Math.Round(v)));
+                    slider.ValueChanged += (o, e) => { int v = (int)Math.Round(slider.Value); sideVal.Text = v == 0 ? "Off" : v + "%"; sideVal.ToolTip = null; slider.Opacity = 1; K.SetStatus(sideStatus, null, null); if (commit == null || !commit.Dragging) UpdateHints(); };
+                    // while the thumb is dragged the louder hint waits for the release (no page jump as the thumb crosses 100 %)
+                    commit = new SliderCommit(slider, v => { SetSidetone((int)Math.Round(v)); UpdateHints(); });
                     sideStatus = K.Status("");
-                    var col = new StackPanel(); col.Children.Add(K.SliderRow(slider, sideVal)); col.Children.Add(sideStatus);
+                    var col = new StackPanel(); col.Children.Add(K.SliderRow(slider, sideVal)); col.Children.Add(sideStatus); col.Children.Add(Hints());
                     Panel.Children.Add(K.Row("Sidetone", "Hear your voice", col));
                 }
                 any = true;
@@ -239,6 +253,70 @@ namespace Perifericious
         ColumnDefinition mixLeft, mixRight;
         Ellipse mixMark;
 
+        /// <summary>The two quiet lines under the sidetone control (both hidden until they apply):
+        ///   - the headset reports its mic muted (boom up): sidetone is silent then, so say why;
+        ///   - sidetone is at its maximum: the headset can't go louder (VOID v2 firmware refuses more than 100 %), so point
+        ///     at Hear mic through Windows on the On this PC card. The link only scrolls there; it never switches it on.</summary>
+        FrameworkElement Hints()
+        {
+            var sp = new StackPanel();
+            var mic = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, K.S1), Visibility = Visibility.Collapsed };
+            var mg = K.Glyph(G.MicMuted, 12, "Warn"); mg.Margin = new Thickness(0, 1, K.S2, 0);
+            // "boom up" only where the mute is a boom (Corsair); elsewhere MicBoomUp can be a mute button or switch
+            bool boom = Dev.Model != null && string.Equals(Dev.Model.Vendor, "Corsair", StringComparison.OrdinalIgnoreCase);
+            var mt = K.T(boom ? "Mic is muted (boom up), so you won't hear yourself." : "Mic is muted, so you won't hear yourself.", K.FsSmall, "Text");
+            mt.VerticalAlignment = VerticalAlignment.Center;
+            mic.Children.Add(mg); mic.Children.Add(mt);
+            micNote = mic; sp.Children.Add(mic);
+
+            // text and link each sit in a 32-tall line, so the hint looks the same on one line and wrapped onto two (compact)
+            var w = new WrapPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed, Margin = new Thickness(0, -K.S1, 0, 0) };
+            louderText = K.T("", K.FsSmall, "TextFaint");
+            louderText.VerticalAlignment = VerticalAlignment.Center;
+            var tl = new Border { MinHeight = 32, Child = louderText, Margin = new Thickness(0, 0, K.S2, 0) };
+            var lc = new StackPanel { Orientation = Orientation.Horizontal };
+            lc.Children.Add(new TextBlock { Text = PcAudioCard.ListenName, VerticalAlignment = VerticalAlignment.Center });
+            var chev = new TextBlock { Text = G.ChevronRight, FontFamily = UiTheme.Icons, FontSize = 9, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(K.S1 + 2, 1, 0, 0) };
+            lc.Children.Add(chev);
+            louderLink = new Button { Content = lc, FontSize = K.FsSmall, FontWeight = FontWeights.SemiBold, Padding = new Thickness(K.S2, 2, K.S2, 2), MinHeight = 32, Margin = new Thickness(-K.S2, 0, 0, 0) };   // link text lines up with the text when it wraps
+            louderLink.SetResourceReference(FrameworkElement.StyleProperty, "GhostBtn");
+            louderLink.ToolTip = "Shows it on this page. It stays off until you switch it on.";
+            System.Windows.Automation.AutomationProperties.SetName(louderLink, "Show " + PcAudioCard.ListenName);
+            louderLink.Click += (o, e) => { if (pc != null) pc.Reveal(); };
+            w.Children.Add(tl); w.Children.Add(louderLink);
+            louder = w; sp.Children.Add(w);
+            return sp;
+        }
+
+        /// <summary>UI thread: the On this PC card of the same headset (its state decides what the louder hint says).</summary>
+        public void Link(PcAudioCard card)
+        {
+            pc = card;
+            if (pc != null) pc.Changed += UpdateHints;
+            UpdateHints();
+        }
+
+        /// <summary>Sidetone shown at the top level (slider at 100 %, or the highest chip), a real value and not "Not reported".</summary>
+        bool SidetoneAtMax()
+        {
+            if (slider != null) return slider.Opacity >= 1 && !string.IsNullOrEmpty(sideVal.Text) && Math.Round(slider.Value) >= slider.Maximum;
+            int max = 0;
+            foreach (var c in sideChips) max = Math.Max(max, (int)c.Tag);
+            return max > 0 && sideChips.Any(c => c.IsChecked == true && (int)c.Tag == max);
+        }
+
+        void UpdateHints()
+        {
+            if (micNote == null || louder == null) return;
+            micNote.Visibility = micMuted ? Visibility.Visible : Visibility.Collapsed;
+            // muted: louder is beside the point; no On this PC card (not a headset): nothing to point at
+            if (micMuted || pc == null || !SidetoneAtMax()) { louder.Visibility = Visibility.Collapsed; return; }
+            bool on = pc.ListenOn;
+            louderText.Text = on ? PcAudioCard.ListenName + " is on, adding extra loudness." : "That's the headset's maximum. Want it louder?";
+            louderLink.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+            louder.Visibility = Visibility.Visible;
+        }
+
         /// <summary>Percent per chip. 4 device levels (HeadsetControl SIDETONE_LEVELS {0,43,85,128} via mapSidetoneToDiscrete<4>,
         /// Thresh4, Nova Pro 0-3): 30 / 55 / 100 % land on level 1 / 2 / 3. Other counts: evenly spaced.</summary>
         static int[] ChipPercents(int steps)
@@ -267,6 +345,8 @@ namespace Perifericious
             s.Side = side != null ? side.ReadSidetone() : Reading<int>.Unknown("none");
             s.AutoOff = ao != null ? ao.ReadAutoOff() : Reading<int>.Unknown("none");
             s.Mix = mix != null ? mix.ReadChatMix() : Reading<int>.Unknown("none");
+            var mic = side != null ? d.Cap<IMicState>() : null;   // shares the header's status read (cached)
+            s.Mic = mic != null ? mic.ReadMicMuted() : Reading<bool>.Unknown("none");
             return s;
         }
 
@@ -304,6 +384,8 @@ namespace Perifericious
                     K.SetStatus(sideStatus, "Not reported - pick a level", Why(s.Side.Why, "the sidetone setting"));
                     if (slider != null) { sideVal.Text = ""; slider.Opacity = 0.45; slider.ToolTip = "Not reported - pick a level"; }
                 }
+                micMuted = s.Mic.Known && s.Mic.Value;
+                UpdateHints();
             }
             if (ao != null)
             {
@@ -1609,7 +1691,11 @@ namespace Perifericious
             listen.Checked += (o, e) => { if (!silent) SetListen(true); };
             listen.Unchecked += (o, e) => { if (!silent) SetListen(false); };
             listenRow = K.Row(ListenName, "Louder, slight delay", ls);
-            Panel.Children.Add(listenRow);
+            // an invisible frame around the row, outlined for a moment by Reveal(); padding + border cancel the negative margin,
+            // so the row lines up with the others
+            listenBox = new Border { Child = listenRow, CornerRadius = new CornerRadius(K.RInput), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
+                Margin = new Thickness(-K.S3, -3, -K.S3, -3), Padding = new Thickness(K.S3 - 2, 1, K.S3 - 2, 1) };
+            Panel.Children.Add(listenBox);
 
             mic = new Slider { Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10, VerticalAlignment = VerticalAlignment.Center };
             System.Windows.Automation.AutomationProperties.SetName(mic, "Microphone level");
@@ -1628,8 +1714,12 @@ namespace Perifericious
             boostRow.Visibility = Visibility.Collapsed;
             Panel.Children.Add(boostRow);
 
-            note = K.Note("", true);
-            Panel.Children.Add(note);
+            // the note says why the rows above are unavailable (demo, no Windows endpoint): Reveal() outlines it then, like listenBox
+            note = K.T("", K.FsSmall, "TextFaint");
+            noteBox = new Border { Child = note, CornerRadius = new CornerRadius(K.RInput), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
+                Padding = new Thickness(K.S2 - 2, 3, K.S2 - 2, 3), HorizontalAlignment = HorizontalAlignment.Left };
+            K.Indent(noteBox, new Thickness(-K.S2, K.S2 - 5, -K.S2, -5));
+            Panel.Children.Add(noteBox);
 
             Panel.Children.Add(K.Divider());
             var eqBtn = K.IconBtn(G.Eq, "Open Equalizer", null, (o, e) => UiMainWindow.OpenFeature("equalizer", audio));
@@ -1654,6 +1744,33 @@ namespace Perifericious
         /// <summary>One name for the Windows "Listen to this device" feature everywhere (card, tooltip, About page).</summary>
         public const string ListenName = "Hear mic through Windows";
         readonly Grid listenRow;
+        readonly Border listenBox, noteBox;
+        DispatcherTimer flash;
+
+        /// <summary>Raised on the UI thread after each Windows read (ListenOn may have changed).</summary>
+        public event Action Changed;
+
+        /// <summary>Hear mic through Windows is on and plays into this headset (false while unknown or for demo devices).</summary>
+        public bool ListenOn { get { return state != null && state.Listening && state.TargetIsHeadset; } }
+
+        /// <summary>UI thread ("Want it louder?" link): scrolls this card into view and outlines the Hear mic through Windows row
+        /// for 1.5 s (2 px Accent border, no fill, so it never looks switched on; one timer, no animation), then moves keyboard
+        /// focus to its switch. When the switch can't be used (demo device, no Windows endpoint) it outlines the note that says
+        /// why instead and leaves focus where it is. Changes nothing.</summary>
+        public void Reveal()
+        {
+            Page.ScrollIntoView(Root);
+            bool usable = listen.IsEnabled;
+            listenBox.BorderBrush = noteBox.BorderBrush = Brushes.Transparent;
+            (usable ? listenBox : noteBox).SetResourceReference(Border.BorderBrushProperty, "Accent");
+            if (flash == null)
+            {
+                flash = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+                flash.Tick += (o, e) => { flash.Stop(); listenBox.BorderBrush = noteBox.BorderBrush = Brushes.Transparent; };
+            }
+            flash.Stop(); flash.Start();
+            if (usable) listen.Focus();
+        }
 
         void Enable(bool on)
         {
@@ -1741,6 +1858,8 @@ namespace Perifericious
                 eqText.Text = s.Eq == ApoStatus.Ready ? "Equalizer APO is ready for this headset." : EqualizerApo.Describe(s.Eq, audio);
             }
             finally { silent = false; }
+            var h = Changed;
+            if (h != null) h();
         }
 
         void SetListen(bool on)

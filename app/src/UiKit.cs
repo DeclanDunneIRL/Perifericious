@@ -969,6 +969,15 @@ namespace Perifericious
 
         public void HideMessage() { msgTimer.Stop(); msgBar.Visibility = Visibility.Collapsed; }
 
+        /// <summary>Scrolls the page body so e (inside it) starts near the top of the view. A jump, not an animation.</summary>
+        public void ScrollIntoView(FrameworkElement e)
+        {
+            if (e == null || !Body.IsAncestorOf(e)) return;
+            Body.UpdateLayout();
+            double y = e.TransformToAncestor(Body).Transform(new Point(0, 0)).Y + Body.Margin.Top - K.S2;
+            Scroll.ScrollToVerticalOffset(Math.Max(0, y));
+        }
+
         /// <summary>Testing (--scroll): scroll the page body (PositiveInfinity = to the end).</summary>
         public void ScrollTo(double y) { if (double.IsPositiveInfinity(y)) Scroll.ScrollToEnd(); else Scroll.ScrollToVerticalOffset(y); }
 

@@ -91,7 +91,8 @@ Integrator: the headset page title is hard-coded "VOID Wireless v2" and lighting
 ## Caveats
 - Every write first switches the headset (and receiver when wireless) to software mode (prop 0x03 = 2), like HeadsetControl /
   OpenLinkHub. It stays there until `ReleaseLighting()` or power-off. VOID v2 live test: sidetone and auto-off persist in hardware mode.
-- Do not run alongside iCUE (both fight over the same interface and mode).
+- Do not run alongside iCUE (both fight over the same interface and mode). The device page now says so while iCUE runs
+  ("iCUE is running. It can change these settings back. Quit it from the tray for the best results.", `src\VendorApps.cs`).
 - Poll `ReadStatus()` no faster than every ~5 s (8-9 round trips).
 - Two identical receivers on one PC are treated as one device (grouped by PID + interface).
 
@@ -107,6 +108,28 @@ Integrator: the headset page title is hard-coded "VOID Wireless v2" and lighting
 Probe(all) 36 ms, 1 headset, headset reports prop 0x12 = 0x2A09. Before: battery 92 %, fw 0.17.319, sidetone on 91 %, auto-off 10 min,
 hardware mode. Sidetone 20 % read back 20 %, restored to on 91 %. Auto-off 30 min read back 30, restored to 10 (stored 10). Mode restored
 to hardware; final status identical to the start. No lighting writes.
+
+## Sidetone ceiling (verified 2026-12-06, VOID WIRELESS v2, firmware 0.17.319)
+- Prop 0x47 (sidetone level) accepts 0..1000 in steps of 10; `SetSidetone(100)` writes 1000, so the app's 100 % is the
+  firmware's maximum.
+- 1010 and 1100 were rejected with status 0x01; a GET of 0x47 afterwards showed the value unchanged.
+- Tested with `tests\bragiset.cs`; the level was restored to 1000 and the headset put back in hardware mode (0x03 = 1,
+  `test-bragiset.exe hwmode`) afterwards.
+- UI: at 100 % the sidetone row says "That's the headset's maximum. Want it louder?" and links to **Hear mic through Windows**
+  (On this PC card). With the boom up (0xA6 = 1, `MicBoomUp`) it says "Mic is muted (boom up), so you won't hear yourself."
+  instead. See `docs\Sidetone.md`.
+
+## Probe tools (hardware, run by hand)
+Neither is part of any test run. `bragiread` goes through every Bragi headset found and prints `ReadStatus()` for each; `bragiset` uses the first one found and does not read the status.
+
+| Tool | Build | What it sends |
+|---|---|---|
+| `tests\bragiread.cs` | `build.ps1 -Test bragiread -Src Devices.cs,DeviceException.cs,CorsairBragi.cs,CorsairVoid.cs` | GET requests only. `test-bragiread.exe` reads 03 46 47 D1 A6; `test-bragiread.exe <hex> ...` reads the listed properties; `test-bragiread.exe scan` sweeps 0x00-0xFF. |
+| `tests\bragiset.cs` | `build.ps1 -Test bragiset -Src Devices.cs,DeviceException.cs,CorsairBragi.cs,CorsairVoid.cs` | `test-bragiset.exe <0-65535>` (VOID WIRELESS v2 only, it refuses other models): first switches to software mode like every app write (`EnterSoftwareMode`: 0x03 = 2 on the receiver, then the headset, unless 0x03 is already 2), then writes 0x46 = 0 (sidetone on, VOID polarity) and 0x47 = level, and reads both back. `test-bragiset.exe hwmode` writes 0x03 = 1 (headset, then receiver) to put the headset back under its own control; it has no model check and acts on the first Bragi headset found. Record the original values with `bragiread` first (`test-bragiread.exe 03 46 47`), restore the level with this tool and finish with `hwmode`. |
+
+`scan` on the VOID WIRELESS v2 (2026-12-06): properties 0x02 0x03 0x0D 0x0E 0x0F 0x10 0x11 0x12 0x13 0x3E 0x46 0x47 0x48 0x53
+0x92 0xA6 0xB6 0xCD 0xD0 answer. Not decoded yet: 0x48 = 0, 0x53 = 4021, 0x92 = 0, 0xB6 = 0, 0xCD = 0, 0xD0 = 1. None of them
+has ever been written.
 
 ## Driver refactor additions
 

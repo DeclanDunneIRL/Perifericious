@@ -34,7 +34,21 @@ namespace Perifericious
     {
         readonly SupportedModel model; readonly HeadsetCaps caps; readonly string route; readonly bool reportsMode;
         readonly object sync = new object();
-        int sidetone = 40; bool sidetoneOn = true; int autoOff = 30; bool appControl = true;
+        int sidetone = StartSidetone > 0 ? StartSidetone : 40; bool sidetoneOn = StartSidetone > 0; int autoOff = 30; bool appControl = true;
+        readonly bool micMuted = StartMicMuted;
+
+        // Testing knobs from the command line (screenshots): --demo-sidetone <0-100> (default 40), --demo-mic-muted (boom up).
+        static readonly int StartSidetone = ArgInt("--demo-sidetone", 40, 0, 100);
+        static readonly bool StartMicMuted = Array.Exists(Environment.GetCommandLineArgs(), a => string.Equals(a, "--demo-mic-muted", StringComparison.OrdinalIgnoreCase));
+
+        static int ArgInt(string name, int def, int min, int max)
+        {
+            var args = Environment.GetCommandLineArgs();
+            int v;
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase) && int.TryParse(args[i + 1], out v) && v >= min && v <= max) return v;
+            return def;
+        }
 
         public DemoHeadset(SupportedModel m, HeadsetCaps c, string route, bool reportsControlMode)
         {
@@ -55,7 +69,7 @@ namespace Perifericious
                 if (caps.Charging) { s.ChargingKnown = true; s.Charging = false; }
                 if (caps.Sidetone) { s.SidetoneKnown = true; s.SidetoneOn = sidetoneOn; s.SidetonePercent = sidetone; }
                 if (caps.AutoOff) { s.AutoOffKnown = true; s.AutoOffMinutes = autoOff; s.AutoOffStoredMinutes = autoOff == 0 ? 30 : autoOff; }
-                if (caps.MicState) { s.MicKnown = true; s.MicBoomUp = false; }
+                if (caps.MicState) { s.MicKnown = true; s.MicBoomUp = micMuted; }
                 if (caps.ChatMix) { s.ChatMixKnown = true; s.ChatMix = 64; }
                 if (reportsMode) { s.ModeKnown = true; s.SoftwareMode = appControl; }
                 return s;

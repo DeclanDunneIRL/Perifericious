@@ -122,6 +122,9 @@ Custom-drawn controls repaint on `UiTheme.Changed`.
 | Accent bar | `K.GradientBar(width, height)` |
 | Logo | `K.Mark(size)`, `K.Wordmark("PERIFERICIOUS", size, spacing)` (shell only) |
 | Messages | `page.ShowMessage(text, error)` / `ShowError(text)`: inline bar under the header, never a modal |
+| Persistent caution notice (page) | A `WarnSoft` bar, radius 12, at the top of the page body: `Warn` glyph, `Text` body copy, close with `K.GlyphBtn(G.Close, tip, click)`. Example: the vendor app notice in `UiDevicePage.VendorNotice` ("iCUE is running..."). No tooltip on the body text. |
+| Inline hint under a row | `TextFaint` 12 px sentence + a `GhostBtn` link (glyph `G.ChevronRight` after the text), each in a line at least 32 tall so it wraps evenly. A status line that warns uses a small `Warn` glyph + `Text`. Example: `AudioCard.Hints`. |
+| "Here it is" pointer | After a link jumps to a row: `page.ScrollIntoView(card.Root)`, then a 2 px `Accent` border (no fill) on a frame around the row for 1.5 s (one `DispatcherTimer`), and focus its control. Never a fill: it must not look selected or on. Example: `PcAudioCard.Reveal`. |
 | Confirm | `UiMainWindow.Ask(title, body, okText, onOk)` |
 
 Style keys you may set directly: `Btn`, `AccentBtn`, `GhostBtn`, `DangerBtn`, `Chip`, `Swatch`, `Switch`, `Nav` (shell), `VSlider`, `ListRow`, `ComboItem`, `FocusRing`, `FocusRingBox`, `FocusRingRound`, `FocusRingInset`.

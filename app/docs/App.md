@@ -11,6 +11,7 @@
 | `src/UiMainWindow.cs` | Window, grouped nav rail, registry wiring, welcome page, confirm overlay, screenshot mode. |
 | `src/UiDevicePage.cs` | The one device page class. It is built from capability cards. |
 | `src/UiCards.cs` | One card per capability interface. |
+| `src/VendorApps.cs` | Which vendor apps (iCUE, G HUB, ...) can fight Perifericious, and the cached, off-thread check whether one is running. |
 | `src/UiBluetoothPage.cs` | Compact Bluetooth list. |
 | `src/UiMixerPage.cs` | AUDIO > Mixer (feature `mixer`). |
 | `src/UiEqualizerPage.cs`, `src/UiEqCurve.cs` | AUDIO > Equalizer (feature `equalizer`) and its curve editor. |
@@ -39,6 +40,9 @@
 | `--scroll end\|<dips>` | Testing: scroll the page before the screenshot. |
 | `--timing <file>` | Testing: writes start-up milestones (since Main and since process start) and the first open of each feature page. |
 | `--eq-demo` | Testing: the Equalizer page behaves as if Equalizer APO were installed and enabled (Bass Boost plus one parametric filter, Boost +3 dB). Nothing is written; the header says "Demo: nothing is written". |
+| `--demo-sidetone <0-100>` | Testing: demo headsets start with sidetone at this level (default 40; 0 = off). |
+| `--demo-mic-muted` | Testing: demo headsets that report their mic report it muted (boom up). |
+| `--fake-vendor-app <name>` | Testing: that vendor app counts as running, so the "... is running" notice shows without the real app. `<name>` is a process or app name from the table in `src/VendorApps.cs`, e.g. `iCUE` or `lghub`. Repeatable. |
 
 ## Navigation
 
@@ -152,6 +156,10 @@ The header shows:
 - the battery pill: '?' with a reason when the level cannot be read, and a charging glyph when charging;
 - chips for the mic boom ("Mic muted (boom up)" / "Mic live"), and for Corsair Bragi headsets the control mode ("App control" / "Headset control").
 
+**Vendor app notice.** When the device vendor's own app is running (Corsair: iCUE; Logitech: G HUB or Logitech Gaming Software; SteelSeries: GG / Engine; HyperX: NGENUITY; Lenovo: Vantage or Legion Zone; ROCCAT: Swarm), a calm Warn bar above the first card says so: "iCUE is running. It can change these settings back. Quit it from the tray for the best results." Its close button hides it for that app until Perifericious restarts. When the device does not answer, the "not answering" view says the same in one line ("iCUE is running and may be using this headset. Quit it from the tray, then press Retry."), since the app may be holding the device.
+- The table of process names is in `src/VendorApps.cs`. Only process names are looked up (`Process.GetProcessesByName`, every `Process` disposed), off the UI thread, at most every 5 s per vendor, after a page shows a read. The app is never closed or touched.
+- Demo devices never look at real processes; `--fake-vendor-app` makes the notice show for screenshots.
+
 ### Cards
 
 There is one card per capability, in this order:
@@ -168,8 +176,12 @@ There is one card per capability, in this order:
 | Lighting | `IZoneLighting` | See below. |
 | Effects | `IZoneEffects` (4-zone keyboards) | Effect, speed, Low/High level and direction chips, then Apply. Lights off appears only when there is no Lighting card. |
 
+**Sidetone hints (Audio card).** Two quiet lines under the sidetone control, hidden until they apply:
+- the headset reports its mic muted (`IMicState`, boom up): "Mic is muted (boom up), so you won't hear yourself." It follows each status read, like the hero's Microphone fact;
+- sidetone is at its top level (slider at 100 %, read or dragged, or the highest chip) and the mic is live: "That's the headset's maximum. Want it louder?" with a link, **Hear mic through Windows**. The link scrolls to the On this PC card, outlines that row for 1.5 s (2 px `Accent` border, no fill) and moves keyboard focus to its switch. It never switches it on. When it is already on, the line says "Hear mic through Windows is on, adding extra loudness." instead. Where the switch can't be used (no Windows endpoint, demo device) the link still goes there and outlines the card's note that says why. The mic line says "(boom up)" only for Corsair headsets; others get "Mic is muted, so you won't hear yourself." While the slider thumb is dragged, the louder hint waits for the release, so the page does not jump.
+
 **On this PC card.**
-- **Hear mic through Windows** (was "Sidetone boost") is Windows "Listen to this device" on the headset's mic, played into the same headset (`MicMonitor`).
+- **Hear mic through Windows** is Windows "Listen to this device" on the headset's mic, played into the same headset (`MicMonitor`).
 - **Mic level** is also what others hear in calls. **Mic boost** appears when the driver has one.
 - The card says that Listen stays on after Perifericious closes, and says so when Windows already listens to the mic on another device.
 - It is read off the UI thread at most every 5 s. Nothing is read or written for demo devices.
